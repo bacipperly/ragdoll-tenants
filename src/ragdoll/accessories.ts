@@ -115,9 +115,55 @@ function pacifier(o: NonNullable<Outfit['pacifier']>): THREE.Group {
   shield.scale.set(1.35, 1, 0.35);
   const ring = mesh(new THREE.TorusGeometry(0.02, 0.006, 8, 24), mat('#ffffff', 0.3), v(0, -0.004, 0.016));
   ring.rotation.x = 0.35;
-  g.add(shield, ring, mesh(new THREE.SphereGeometry(0.01, 10, 8), m, v(0, 0, 0.012)));
+  // In an inner group, which suckling moves (the face places the outer one on the goo).
+  const inner = new THREE.Group();
+  inner.add(shield, ring, mesh(new THREE.SphereGeometry(0.01, 10, 8), m, v(0, 0, 0.012)));
+  g.add(inner);
   return g;
 }
+
+/**
+ * Suckling on the dummy, now and then: a bout of a few quick sucks (the dummy pulled in
+ * toward the mouth and squeezed, its ring bobbing), then a rest. No allocation per frame.
+ */
+class Suckle {
+  private readonly restZ: number;
+  private readonly ring: THREE.Object3D;
+  private readonly ringTilt: number;
+  private sucks = 0; // sucks left in this bout
+  private phase = 0; // 0..1 through the current suck
+  private rest = 0.5 + Math.random() * 2; // seconds until the next bout
+
+  private readonly root: THREE.Object3D;
+
+  /** `pacifier`: what pacifier() made (the face moves it; this moves what's inside). */
+  constructor(pacifier: THREE.Object3D) {
+    this.root = pacifier.children[0];
+    this.restZ = this.root.position.z;
+    this.ring = this.root.children[1];
+    this.ringTilt = this.ring.rotation.x;
+  }
+
+  /** `awake` 0..1: a knocked-out baby stops suckling. */
+  update(dt: number, awake: number): void {
+    if (this.sucks <= 0) {
+      this.rest -= dt * (awake > 0.5 ? 1 : 0);
+      if (this.rest <= 0) { this.sucks = 3 + Math.floor(Math.random() * 5); this.phase = 0; }
+    } else {
+      this.phase += dt * SUCK_RATE;
+      if (this.phase >= 1) {
+        this.phase -= 1;
+        if (--this.sucks <= 0) { this.phase = 0; this.rest = 1.5 + Math.random() * 4; }
+      }
+    }
+    // Each suck: a quick pull in, a slower let go.
+    const t = this.phase, pull = this.sucks > 0 ? (t < 0.35 ? Math.sin((t / 0.35) * Math.PI / 2) : Math.cos(((t - 0.35) / 0.65) * Math.PI / 2)) : 0;
+    this.root.position.z = this.restZ - 0.012 * pull;
+    this.root.scale.set(1 - 0.14 * pull, 1 + 0.09 * pull, 1);
+    this.ring.rotation.x = this.ringTilt + 0.5 * pull;
+  }
+}
+const SUCK_RATE = 2; // sucks a second, in a bout
 
 /** Bushy facial hair: a mustache over the mouth and/or brows over the eyes. */
 function whiskers(o: NonNullable<Outfit['whiskers']>, D: BodyDims): THREE.Group {
@@ -234,13 +280,14 @@ export class Accessories {
   private readonly onFace: THREE.Object3D[] = [];
   private readonly onBody: THREE.Object3D[] = [];
   private readonly cane: Cane | null = null;
+  private readonly suckle: Suckle | null = null;
 
   constructor(o: Outfit, D: BodyDims, private readonly face: Face, bones: AccessoryBones) {
     const wear = (obj: THREE.Object3D) => { face.wear(obj); this.onFace.push(obj); };
     if (o.glasses) wear(glasses(o.glasses, D));
     if (o.bow) wear(bow(o.bow));
     if (o.headphones) wear(headphones(o.headphones));
-    if (o.pacifier) wear(pacifier(o.pacifier));
+    if (o.pacifier) { const p = pacifier(o.pacifier); wear(p); this.suckle = new Suckle(p); face.mouthCovered = true; }
     if (o.whiskers && (o.whiskers.mustache || o.whiskers.brows)) wear(whiskers(o.whiskers, D));
     const hang = (obj: THREE.Object3D, bone: THREE.Object3D) => { bone.add(obj); this.onBody.push(obj); };
     if (o.backpack) hang(backpack(o.backpack, D, D.spineY + D.chestLen / 2), bones.chest);
@@ -248,12 +295,14 @@ export class Accessories {
     if (o.cane) { this.cane = new Cane(o.cane, D); hang(this.cane.root, bones.hand); }
   }
 
-  /** Once per rendered frame. */
-  update(groundY: number): void {
+  /** Once per rendered frame. `awake` 0..1 (a knocked-out baby stops suckling). */
+  update(dt: number, groundY: number, awake: number): void {
     this.cane?.update(groundY);
+    this.suckle?.update(dt, awake);
   }
 
   dispose(): void {
+    if (this.suckle) this.face.mouthCovered = false;
     for (const obj of this.onFace) this.face.unwear(obj);
     for (const obj of this.onBody) obj.removeFromParent();
     for (const obj of [...this.onFace, ...this.onBody]) {

@@ -581,6 +581,9 @@ export class Face {
    * @param f the face letters (see mood.ts).
    * @param blink 0..1, how far the lids are down for a blink (eyes only).
    */
+  /** True while something (a dummy) covers the mouth: it isn't drawn. */
+  mouthCovered = false;
+
   setExpression(awake: number, f: Letters, blink = 0): void {
     const { smoothstep, lerp } = THREE.MathUtils;
     this.alert = smoothstep(awake, 0.3, 0.9);
@@ -800,6 +803,10 @@ export class Face {
       }
       this.draw(t, mx, my);
     }
+    // A dummy in: the mouth is behind it (sucking pulls the dummy in, and the smile's
+    // corners would show round it).
+    this.mouth.mesh.visible = !this.mouthCovered;
+    if (this.mouthCovered) ins.mesh.visible = T.mesh.visible = TL.mesh.visible = t.mesh.visible = false;
     this.followSurface();
   }
 }

@@ -304,7 +304,7 @@ function addOutfitFolder(parent: GUI, crowd: Crowd): () => void {
     hair: false, hairStyle: 'short' as HairStyle, hairColor: HAIR_COLORS.brown as string, texture: 'straight' as HairTexture,
     part: 'left' as HairPart, accent: 'none' as HairAccent, accentColor: '#f48fb1', fade: false,
     tat1: false, tat1Shape: 'heart', tat1Spot: 'finL', tat1Color: '#2b2d42', tat1Size: 0.5,
-    tat2: false, tat2Shape: 'star', tat2Spot: 'belly', tat2Color: '#2b2d42', tat2Size: 0.5,
+    tat2: false, tat2Shape: 'star', tat2Spot: 'chest', tat2Color: '#2b2d42', tat2Size: 0.5,
   };
   const build = (): Outfit => ({
     shirt: w.shirt ? { color: w.shirtColor, length: w.shirtLength, sleeves: w.sleeves, pattern: w.pattern, patternColor: w.patternColor } : null,

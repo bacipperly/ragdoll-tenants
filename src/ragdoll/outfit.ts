@@ -32,8 +32,8 @@ const PATTERN_CELL: Record<ShirtPattern, number> = {
 export type TattooShape = 'heart' | 'star' | 'ring';
 export const TATTOO_SHAPES: TattooShape[] = ['heart', 'star', 'ring'];
 /** Where a tattoo goes. L/R are the tenant's own left and right. */
-export type TattooSpot = 'belly' | 'back' | 'finL' | 'finR' | 'legL' | 'legR';
-export const TATTOO_SPOTS: TattooSpot[] = ['belly', 'back', 'finL', 'finR', 'legL', 'legR'];
+export type TattooSpot = 'chest' | 'back' | 'finL' | 'finR' | 'legL' | 'legR';
+export const TATTOO_SPOTS: TattooSpot[] = ['chest', 'back', 'finL', 'finR', 'legL', 'legR'];
 
 export interface Outfit {
   /** length: 0 a crop top … 1 down over the hips. sleeves: 0 none … 1 to the fin tips. patternColor: the pattern's second colour. */
@@ -123,7 +123,7 @@ export function parseOutfit(data: unknown): Outfit {
       fade: hr.fade === true,
     },
     tattoos: (Array.isArray(d.tattoos) ? d.tattoos : []).slice(0, MAX_TATTOOS).map(obj).filter((t) => t !== null).map((t) => ({
-      shape: pick(t.shape, TATTOO_SHAPES, 'heart'), spot: pick(t.spot, TATTOO_SPOTS, 'finL'),
+      shape: pick(t.shape, TATTOO_SHAPES, 'heart'), spot: pick(t.spot === 'belly' ? 'chest' : t.spot, TATTOO_SPOTS, 'finL'), // the belly spot moved up to the chest
       color: col(t.color, '#2b2d42'), size: num(t.size, 0.5),
     })),
   };
@@ -217,7 +217,7 @@ function randomAccessories(r: () => number, c: () => string, age: number): Pick<
 
 // ---------------------------------------------------------------- painting the skin
 
-const SPOT = { belly: [1, 0], back: [1, 0], finL: [3, 1], finR: [3, -1], legL: [2, 1], legR: [2, -1] } as const;
+const SPOT = { chest: [1, 0], back: [1, 0], finL: [3, 1], finR: [3, -1], legL: [2, 1], legR: [2, -1] } as const;
 
 /**
  * Paints an outfit onto a tenant's skin material. The garments are uniforms, so a new
@@ -312,8 +312,8 @@ export class OutfitPainter {
       const t = o.tattoos[i];
       if (!t) { U.uTatA.value[i].set(0, 0, 0, 0); continue; }
       const [region, side] = SPOT[t.spot];
-      // Where along it sits: the belly's middle (or back), a third of the way down a limb.
-      const along = region === 1 ? lerp(D.hipY, D.spineY, 0.6) : region === 2 ? 0.45 : 0.4;
+      // Where along it sits: up on the chest, the middle of the back, a third of the way down a limb.
+      const along = t.spot === 'chest' ? lerp(D.spineY, D.shoulderY, 0.7) : region === 1 ? lerp(D.hipY, D.spineY, 0.6) : region === 2 ? 0.45 : 0.4;
       U.uTatA.value[i].set(region, side, along, t.spot === 'back' ? Math.PI : 0);
       U.uTatB.value[i].set(TATTOO_SHAPES.indexOf(t.shape), lerp(0.016, 0.034, t.size) * (region === 1 ? 1.3 : 1), 0, 0);
       U.uTatC.value[i].set(t.color);

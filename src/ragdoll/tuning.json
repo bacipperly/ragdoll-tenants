@@ -29,10 +29,5 @@
   "PROPORTIONS.headFloat": 0,
   "PROPORTIONS.headSize": 0.7,
   "PROPORTIONS.legLength": 0.7,
-  "PROPORTIONS.legThickness": 0.87,
-  "SQUISH.amount": 0.5,
-  "SQUISH.dampingRatio": 0.17,
-  "SQUISH.frequency": 33,
-  "SQUISH.lag": 0.46,
-  "SQUISH.maxStretch": 0.8
+  "PROPORTIONS.legThickness": 0.87
 }

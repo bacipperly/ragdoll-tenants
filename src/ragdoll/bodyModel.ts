@@ -24,7 +24,7 @@
  */
 import * as THREE from 'three';
 import { bodyDims, setProportionCalibration, type BodyDims } from './proportions';
-import { PROPORTIONS } from './config';
+import { BODY, PROPORTIONS } from './config';
 
 export interface Landmarks { feet: number; crotch: number; shoulder: number; neck: number; top: number }
 
@@ -44,7 +44,7 @@ export interface BodyModelSettings {
    * onto ours by name). Default 'ours'.
    */
   weights?: 'ours' | 'rig';
-  /** Where the knee sits, as a share of the leg's length from the foot (default 0.6, a little above halfway). */
+  /** Where the knee sits, as a share of the leg's length from the foot (default 0.75, three-quarters of the way up). */
   kneeHeight?: number;
   /** How far the knees bend, × the usual (default 0.6: a thick, short leg folds into itself at a deep bend). */
   kneeBend?: number;
@@ -516,7 +516,7 @@ export function prepareBodyModel(name: string, positions: Float32Array, normals:
   return {
     name, positions: finalPos, normals: finalNrm, index: finalIndex, landmarks, found, armAngle, legAngle, head: settings.head ?? 'goo',
     capFrom: pos.length / 3,
-    kneeHeight: Math.min(0.85, Math.max(0.2, settings.kneeHeight ?? kneeFromRig ?? 0.6)),
+    kneeHeight: Math.min(0.85, Math.max(0.2, settings.kneeHeight ?? kneeFromRig ?? 0.75)),
     kneeBend: Math.min(1, Math.max(0.2, settings.kneeBend ?? 0.6)),
     // A rigged single mesh (an auto-rigger's work) uses its own weights unless told otherwise.
     weights: (settings.weights ?? (fromWeights ? 'rig' : 'ours')) === 'rig' && rig ? 'rig' : 'ours', part: finalPart, roles, hip, rig: rig && finalPos.length > pos.length ? extendRig(rig, (finalPos.length - pos.length) / 3, finalPart!, part!) : rig, measures,
@@ -648,7 +648,10 @@ export function buildImportedSkin(m: BodyModel, D: BodyDims, caps: Capsule[]): T
   const L = m.landmarks;
   // 1–2. Heights remapped landmark to landmark; across, scaled with the height.
   const ourCrotch = D.hipY - 0.15 * D.thighLen, ourNeck = D.headY - D.headR;
-  const knots: [number, number][] = [[L.feet, 0], m.hip !== null ? [m.hip, D.hipY] : [L.crotch, ourCrotch], [L.shoulder, D.shoulderY], [L.neck, ourNeck], [L.top, D.height]];
+  // The feet: on the floor, unless the legs are longer than the hips are high (a crawling
+  // baby's long shin, which lies along the floor); then the mesh's legs stretch to match.
+  const ourFeet = Math.min(0, D.hipY - (D.thighLen + D.shinLen) * BODY.hipY / (BODY.thighLen + BODY.shinLen));
+  const knots: [number, number][] = [[L.feet, ourFeet], m.hip !== null ? [m.hip, D.hipY] : [L.crotch, ourCrotch], [L.shoulder, D.shoulderY], [L.neck, ourNeck], [L.top, D.height]];
   const mapY = (y: number) => {
     for (let k = 1; k < knots.length; k++) {
       const [a0, b0] = knots[k - 1], [a1, b1] = knots[k];
@@ -952,6 +955,59 @@ export function buildImportedSkin(m: BodyModel, D: BodyDims, caps: Capsule[]): T
     clothB[v * 4 + 1] = limbW > 0 ? limbT : 0;
     clothB[v * 4 + 2] = Math.atan2(rx, z);
     clothB[v * 4 + 3] = limbAng;
+  }
+
+  // 5. Kneeling (a crawling baby), the shin's front rests on the floor; the model's
+  // shin tapers and sits back from the bone, so laid flat its front would slope up to
+  // the foot. Straighten the front along the bone, at the capsule's front (the calf
+  // keeps its shape), so the shin lies level on the floor.
+  if (D.kneel > 0) {
+    const BINS = 12, kneeY = D.hipY - D.thighLen, footY = kneeY - D.shinLen - D.shinR;
+    const binOf = (y: number) => THREE.MathUtils.clamp(Math.floor((kneeY - y) / (kneeY - footY) * BINS), 0, BINS - 1);
+    for (const sd of ['L', 'R'] as const) {
+      const bone = segs[segByName.get(`shin${sd}`)!].bone;
+      const shinW = (v: number) => { let ws = 0; for (let k = 0; k < 4; k++) if (skinIndex[v * 4 + k] === bone) ws += skinWeight[v * 4 + k]; return ws; };
+      const front = new Float32Array(BINS).fill(-Infinity);
+      for (let v = 0; v < count; v++) if (shinW(v) > 0.9) { const b = binOf(pos[v * 3 + 1]); front[b] = Math.max(front[b], pos[v * 3 + 2]); }
+      // Empty bins (past the ends) take their nearest neighbour's.
+      for (let b = 1; b < BINS; b++) if (front[b] === -Infinity) front[b] = front[b - 1];
+      for (let b = BINS - 2; b >= 0; b--) if (front[b] === -Infinity) front[b] = front[b + 1];
+      if (front[0] === -Infinity) continue;
+      const side = sd === 'L' ? 1 : -1;
+      for (let v = 0; v < count; v++) {
+        const ws = shinW(v);
+        if (ws <= 0) continue;
+        const z = pos[v * 3 + 2] + D.kneel * ws * (D.shinR - front[binOf(pos[v * 3 + 1])]);
+        pos[v * 3 + 2] = z;
+        clothB[v * 4 + 2] = Math.atan2(pos[v * 3], z);
+        clothB[v * 4 + 3] = Math.atan2(pos[v * 3] - side * D.hipX, z);
+      }
+    }
+  }
+
+  // 6. Kneeling, the fins reach straight down to the floor (a plump baby's grow longer
+  // for it; see bodyDims). Stretch the model's fins down to the bones' tips to match.
+  if (D.kneel > 0) {
+    const tipY = D.shoulderY - D.upperArmLen - D.forearmLen - D.forearmR;
+    for (const sd of ['L', 'R'] as const) {
+      const fore = segs[segByName.get(`forearm${sd}`)!].bone, upper = segs[segByName.get(`upperArm${sd}`)!].bone;
+      const finW = (v: number, only = false) => {
+        let w = 0;
+        for (let k = 0; k < 4; k++) { const b = skinIndex[v * 4 + k]; if (b === fore || (!only && b === upper)) w += skinWeight[v * 4 + k]; }
+        return w;
+      };
+      let meshTip = Infinity;
+      for (let v = 0; v < count; v++) if (finW(v, true) > 0.9) meshTip = Math.min(meshTip, pos[v * 3 + 1]);
+      if (!(meshTip < D.shoulderY)) continue;
+      const stretch = (D.shoulderY - tipY) / (D.shoulderY - meshTip);
+      if (stretch <= 1) continue;
+      for (let v = 0; v < count; v++) {
+        const w = finW(v), y = pos[v * 3 + 1];
+        if (w <= 0 || y >= D.shoulderY) continue;
+        pos[v * 3 + 1] = D.shoulderY - (D.shoulderY - y) * (1 + D.kneel * w * (stretch - 1));
+        clothB[v * 4] = pos[v * 3 + 1];
+      }
+    }
   }
 
   const geo = new THREE.BufferGeometry();

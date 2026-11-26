@@ -9,7 +9,7 @@ import { Accents, ACCENT_KINDS, ACTIVITIES, ActiveRagdoll, RagdollPhysics, RAPIE
 import { bodyDims } from './ragdoll/proportions';
 import { TRAITS } from './ragdoll/config';
 import { ageName } from './ragdoll/traits';
-import { createTuner } from './tuner';
+import { createTuner, FINE_TUNING } from './tuner';
 import { addCharactersSection, Crowd, loadLibrary, saveLibrary } from './characters';
 import { loadIntoEditor, recipeFromEditor, TENANT_YELLOW } from './ragdoll';
 import { Carry, Things } from './things';
@@ -415,10 +415,10 @@ thingsFolder.close();
 
 // Expressive accents: what you're doing, and every accent on demand to look at.
 // The imported body model, tuned live: drag, watch, and pass the number on.
-if (MODEL && MODEL !== 'procedural') {
+if (FINE_TUNING && MODEL && MODEL !== 'procedural') {
   const bodyFolder = gui.addFolder('Body model');
   const tune = { knee: bodyKnee };
-  bodyFolder.add(tune, 'knee', 0.3, 0.8, 0.01).name('knee height (0.6 = 60% up)')
+  bodyFolder.add(tune, 'knee', 0.3, 0.8, 0.01).name('knee height (0.75 = 75% up)')
     .onChange((v: number) => setProportionCalibration(bodyCal ?? {}, v)) // the selected tenant rebuilds itself
     .onFinishChange(() => { for (const t of [...crowd.tenants]) if (t !== crowd.selected) crowd.replace(t, t.recipe); });
   const bend = { kneeBend: bodyModel()?.kneeBend ?? 0.6 };

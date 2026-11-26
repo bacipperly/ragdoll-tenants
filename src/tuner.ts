@@ -16,7 +16,7 @@ import { MUSCLES } from './ragdoll/config';
 import type { ActiveRagdoll } from './ragdoll';
 import { EXPRESSION_NAMES, FACE_LETTERS, LETTER_RANGE, MOOD_NAMES, MOODS, NEUTRAL, POSTURE_LETTERS, expressionLabel, type ExpressionName, type Letter, type MoodName } from './ragdoll/mood';
 import { TRAITS } from './ragdoll/config';
-import { ageName, TRAIT_PRESETS } from './ragdoll/traits';
+import { ageName } from './ragdoll/traits';
 import { dressForStage, LIFE_STAGES } from './ragdoll/lifeStages';
 import { GESTURE_NAMES } from './ragdoll/gestures';
 import {
@@ -209,6 +209,9 @@ export function pasteBox(title = 'Paste settings (from <b>Copy settings</b>, or 
   });
 }
 
+/** Open the sandbox with ?tune for the fine-tuning sliders (the feel, and the body model's knees). */
+export const FINE_TUNING = new URLSearchParams(location.search).has('tune');
+
 /** What the panel needs from the sandbox: the current ragdoll (it's rebuilt when reshaped). */
 export interface TunerHost {
   ragdoll(): ActiveRagdoll;
@@ -218,7 +221,7 @@ export interface TunerHost {
 
 /**
  * The Traits section: age, weight and fitness, which each drive many other settings
- * (see traits.ts), with one-click starting points. Changing them rebuilds the ragdoll.
+ * (see traits.ts), with the life stages as one-click starting points. Changing them rebuilds the ragdoll.
  */
 function addTraitsSection(gui: GUI, host: TunerHost, refresh: () => void): void {
   const folder = gui.addFolder('Traits');
@@ -239,10 +242,6 @@ function addTraitsSection(gui: GUI, host: TunerHost, refresh: () => void): void 
       nameAge();
       refresh();
     } }, 'go').name(`${st.name} (${st.years})`);
-  }
-  const presets = folder.addFolder('Presets');
-  for (const [name, values] of Object.entries(TRAIT_PRESETS)) {
-    presets.add({ go: () => { Object.assign(t, values); nameAge(); refresh(); } }, 'go').name(name);
   }
 }
 
@@ -294,7 +293,7 @@ function addMoodSection(gui: GUI, host: TunerHost, refresh: () => void, onChange
 
 export function createTuner(host: TunerHost): GUI {
   const sections = buildEntries();
-  const gui = new GUI({ title: 'Tuning' });
+  const gui = new GUI({ title: FINE_TUNING ? 'Tuning' : 'Tenant' });
   gui.domElement.style.setProperty('--width', '310px');
 
   const status = { text: '' };
@@ -304,7 +303,7 @@ export function createTuner(host: TunerHost): GUI {
     gui.controllersRecursive().forEach((c) => c.updateDisplay());
     // Compare only settings that still exist (old ones left in tuning.json don't count).
     const saved = Object.fromEntries(Object.entries(feelOnly(getSavedTuning())).filter(([p]) => isTunable(p)));
-    gui.title(same(currentTuning(), saved) ? 'Tuning' : 'Tuning • unsaved changes');
+    if (FINE_TUNING) gui.title(same(currentTuning(), saved) ? 'Tuning' : 'Tuning • unsaved changes');
   };
 
   const actions = {
@@ -358,12 +357,17 @@ export function createTuner(host: TunerHost): GUI {
     },
   };
 
-  gui.add(actions, 'save').name('💾 Save to project');
-  gui.add(actions, 'copy').name('📋 Copy settings');
-  gui.add(actions, 'paste').name('📥 Paste settings');
-  gui.add(actions, 'revert').name('↶ Revert to saved');
-  gui.add(actions, 'reset').name('↺ Reset to code defaults');
-  const statusCtrl = gui.add(status, 'text').name('').disable();
+  // The fine tuning (the feel's sliders and saving them) only with ?tune in the address;
+  // otherwise the panel is just the character controls.
+  let statusCtrl: { updateDisplay(): void } = { updateDisplay() {} };
+  if (FINE_TUNING) {
+    gui.add(actions, 'save').name('💾 Save to project');
+    gui.add(actions, 'copy').name('📋 Copy settings');
+    gui.add(actions, 'paste').name('📥 Paste settings');
+    gui.add(actions, 'revert').name('↶ Revert to saved');
+    gui.add(actions, 'reset').name('↺ Reset to code defaults');
+    statusCtrl = gui.add(status, 'text').name('').disable();
+  }
 
   host.addSections?.(gui);
   addTraitsSection(gui, host, refresh);
@@ -372,7 +376,7 @@ export function createTuner(host: TunerHost): GUI {
   const reactions = gui.addFolder('Reactions');
   for (const name of GESTURE_NAMES) reactions.add({ play: () => host.ragdoll().playGesture(name) }, 'play').name(name);
 
-  for (const [name, entries] of Object.entries(sections)) {
+  for (const [name, entries] of Object.entries(FINE_TUNING ? sections : {})) {
     const folder = gui.addFolder(name);
     for (const en of entries) {
       // A tiny proxy so the slider reads and writes the live config value by path.

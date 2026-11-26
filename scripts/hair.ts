@@ -3,7 +3,7 @@
 // 13 long-haired tenants cost per frame.
 import * as THREE from 'three';
 import { RagdollPhysics, RAPIER, recipeFromEditor, parseRecipe, HAT } from '../src/ragdoll';
-import { Hair, HAIR_STYLES, HAIR_TEXTURES, type HairSpec } from '../src/ragdoll/hair';
+import { Hair, HAIR_STYLES, HAIR_TEXTURES, HAT_LINES, type HairSpec } from '../src/ragdoll/hair';
 let bad = 0;
 const ok = (good: boolean, label: string) => { if (!good) bad++; console.log(`${good ? 'OK ' : 'BAD'} ${label}`); };
 const spec = (style: HairSpec['style'], texture: HairSpec['texture'] = 'straight'): HairSpec =>
@@ -11,7 +11,7 @@ const spec = (style: HairSpec['style'], texture: HairSpec['texture'] = 'straight
 let most = 0, mostName = '', broken = '';
 for (const style of HAIR_STYLES) {
   for (const texture of HAIR_TEXTURES) {
-    for (const underHat of [false, true]) {
+    for (const underHat of [0, ...Object.values(HAT_LINES)]) {
       const h = new Hair(spec(style, texture), 0.14, null, underHat);
       const a = h.mesh.geometry.attributes.position.array as Float32Array;
       for (let i = 0; i < a.length; i++) if (!Number.isFinite(a[i])) { broken = `${style}/${texture}`; break; }
@@ -22,7 +22,7 @@ for (const style of HAIR_STYLES) {
 }
 ok(!broken, `all ${HAIR_STYLES.length} styles × ${HAIR_TEXTURES.length} textures × hat/no hat build cleanly${broken ? ` (NaN in ${broken})` : ''}`);
 ok(most < 9000, `biggest: ${mostName}, ${most} vertices`);
-const knot = new Hair(spec('topknot'), 0.14, null, false).vertexCount, knotHat = new Hair(spec('topknot'), 0.14, null, true).vertexCount;
+const knot = new Hair(spec("topknot"), 0.14, null, 0).vertexCount, knotHat = new Hair(spec("topknot"), 0.14, null, HAT_LINES.beanie).vertexCount;
 ok(knotHat < knot * 0.75, `under a hat a topknot shrinks to what shows: ${knot} → ${knotHat} vertices`);
 
 const phys = await RagdollPhysics.create();

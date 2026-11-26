@@ -9,7 +9,7 @@ import { EXPRESSION_NAMES, MoodBlender, MOOD_NAMES, type ExpressionName, type Mo
 import type { AccentSubject, Activity } from './accents';
 import { ACCESSORY_KEYS } from './outfit';
 import { Accessories } from './accessories';
-import { Hair } from './hair';
+import { Hair, HAT_LINES } from './hair';
 import { traitEffects, type TraitEffects } from './traits';
 import { recipeFromEditor, TENANT_YELLOW, type Recipe } from './recipe';
 import { OutfitPainter, parseOutfit, type Outfit } from './outfit';
@@ -470,7 +470,8 @@ export class ActiveRagdoll implements AccentSubject {
   /** Its hair (see hair.ts), and what it was built for (style, colours, under a hat or not). */
   private hair: Hair | null = null;
   private hairBuilt = '';
-  private hairUnderHat = false;
+  /** How far down the worn hat comes, for the hair (0: no hat). */
+  private hairUnderHat = 0;
   private hood: THREE.Mesh | null = null;
   private legBones: LegBones[] = [];
   private readonly upAxis = new THREE.Vector3();
@@ -726,9 +727,14 @@ export class ActiveRagdoll implements AccentSubject {
    * The hair: (re)built when the hair changes, or a hat goes on or comes off (under a
    * hat only what shows is built; under a raised hood, none).
    */
+  /** How far down the worn hat comes (0: none, or it's off, or it's a hood). */
+  private hatLine(): number {
+    return this.hat && !this.hat.isLoose ? HAT_LINES[this.hat.style] ?? 0 : 0;
+  }
+
   private wearHair(): void {
     const o = this.recipe.outfit;
-    this.hairUnderHat = !!this.hat && !this.hat.isLoose && this.hat.style !== 'hood';
+    this.hairUnderHat = this.hatLine();
     const key = !o.hair || o.hoodie?.hoodUp ? '' : `${JSON.stringify(o.hair)}|${this.hairUnderHat}|${this.recipe.color}`;
     if (key === this.hairBuilt) return;
     this.hairBuilt = key;
@@ -900,10 +906,15 @@ export class ActiveRagdoll implements AccentSubject {
   /**
    * The belly's resting height above the ground: standing, or (crawling) kneeling with
    * the belly tipped forward, the knees under the hips and the shins along the floor.
+   * Never so low that the belly rests on the floor: a plump baby (an imported body's
+   * belly can be wider than its legs are long) would lie on it, and its weight on the
+   * floor's grip would hold it back so it could barely crawl.
    */
   get restHeight(): number {
     const D = this.dims;
-    const crawl = D.thighLen + D.shinR + (D.bellyY - D.hipY) * Math.cos(CRAWL.pitch);
+    const kneel = D.thighLen + D.shinR + (D.bellyY - D.hipY) * Math.cos(CRAWL.pitch);
+    const bellyClear = D.bellyR + Math.max(0.001, D.bellyLen / 2 - D.bellyR) * Math.cos(CRAWL.pitch) + 0.004;
+    const crawl = Math.max(kneel, bellyClear);
     return D.hoverHeight + (crawl - D.hoverHeight) * this.crawl;
   }
   /** How far the belly tips forward at rest (rad): 0 standing, more on all fours. */
@@ -1490,9 +1501,9 @@ export class ActiveRagdoll implements AccentSubject {
       this.headAccelSteps = 0;
     }
     if (this.hat?.isLoose) this.hat.sync(dt, alpha);
-    this.accessories?.update(this.groundY); // the cane stays upright at any distance
+    this.accessories?.update(dt, this.groundY, this.faceAwake); // the cane stays upright at any distance; the dummy is suckled
     // A hat knocked off (or put back on) shows (or hides) the hair under it.
-    if (this.recipe.outfit.hair && this.hairUnderHat !== (!!this.hat && !this.hat.isLoose && this.hat.style !== 'hood')) this.wearHair();
+    if (this.recipe.outfit.hair && this.hairUnderHat !== this.hatLine()) this.wearHair();
     if (this.detail === 'full') {
       this.goo.update(dt, this.part('head').bone.quaternion, this.headAccel, this.gooContact, this.traits.squish, this.muscle * this.muscle);
       this.face.setExpression(this.faceAwake, this.moods.letters, Math.max(this.blink, this.gestures.extras.eyesShut)); // also rides it on the goo

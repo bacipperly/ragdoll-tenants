@@ -13,8 +13,10 @@
  * It's laid out on a unit head (+z the face, +y up) and scaled to the tenant's. Every
  * piece rides the squishy goo head (the shell point by point, each lock and blob by the
  * goo under its root, as hats do), and hair that hangs below the head swings a little
- * as the head moves and keeps hanging down when the head tips. Under a hat only what
- * the hat doesn't cover is built; under a raised hood, nothing.
+ * as the head moves and keeps hanging down when the head tips. Under a hat the hair is
+ * pressed flat to the head up to the hat's edge (each style's own, see HAT_LINES), so
+ * it tucks in under the hat instead of ending in a cut; locks and blobs rooted under
+ * the hat are left out. Under a raised hood, nothing.
  *
  * Built once when the look changes; per frame it only moves vertices (no allocation).
  */
@@ -55,8 +57,11 @@ export interface HairSpec {
 // ---------------------------------------------------------------- building
 
 const FRONT = 0.78, SIDE = 1.55, BACK = 2.05; // default hairline, as angles down from the top
-/** Hats come down to about here; under one, only hair below this is built. */
-const HAT_LINE = 1.02;
+/** How far down each hat comes (an angle down from the top of the head): above it,
+ *  hair is pressed flat under the hat; locks and blobs rooted above it are left out. */
+export const HAT_LINES: Record<string, number> = { beanie: 0.95, cap: 1.0, tophat: 0.62 };
+/** Over this much angle below the hat's edge, the pressed hair rises to its full volume. */
+const TUCK = 0.14;
 
 /** A point on (or off) the unit head: φ round from the face toward +x, θ down from the top. */
 function P(phi: number, theta: number, rad = 1): THREE.Vector3 {
@@ -81,7 +86,17 @@ interface Piece {
 class Builder {
   readonly pieces: Piece[] = [];
   private n = 0;
-  constructor(private readonly spec: HairSpec, private readonly underHat: boolean, private readonly skin: THREE.Color) {}
+  constructor(private readonly spec: HairSpec, private readonly hatLine: number, private readonly skin: THREE.Color) {}
+
+  /** 0 under the hat (pressed flat to the head), rising to 1 just below its edge. */
+  private loft(theta: number): number {
+    return this.hatLine ? THREE.MathUtils.smoothstep(theta, this.hatLine - 0.04, this.hatLine + TUCK) : 1;
+  }
+
+  /** Where hair starts under a hat: a little above its edge, hidden inside, so nothing ends in a cut. */
+  private start(from: number): number {
+    return Math.max(from, this.hatLine ? this.hatLine - 0.2 : 0);
+  }
 
   /** The colour for the next lock/blob: the base, a touch varied, accented now and then. */
   colorFor(role: 'lock' | 'front' | 'tie' = 'lock'): THREE.Color {
@@ -96,7 +111,7 @@ class Builder {
 
   /** True if this spot is under a hat (so leave it out). */
   hidden(at: THREE.Vector3): boolean {
-    return this.underHat && at.y > Math.cos(HAT_LINE) * at.length();
+    return this.hatLine > 0 && at.y > Math.cos(this.hatLine) * at.length();
   }
 
   add(geo: THREE.BufferGeometry, color: THREE.Color, root: THREE.Vector3 | null, hangs = false): void {
@@ -107,7 +122,7 @@ class Builder {
   /** The scalp: a cap of hair down to the hairline, `vol` thick on top, its edge tucked in. */
   shell(o: { front?: number; side?: number; back?: number; vol?: number; from?: number; minPhi?: number } = {}): void {
     const front = o.front ?? FRONT, side = o.side ?? SIDE, back = o.back ?? BACK, vol = o.vol ?? 0.06;
-    const from = Math.max(o.from ?? 0, this.underHat ? HAT_LINE : 0);
+    const from = this.start(o.from ?? 0);
     const NP = 32, NR = 10, pos: number[] = [], idx: number[] = [], col: number[] = [];
     const base = new THREE.Color(this.spec.color);
     for (let r = 0; r <= NR; r++) {
@@ -118,7 +133,8 @@ class Builder {
         const line = side + (c > 0 ? (front - side) * c ** 4 : (back - side) * c * c);
         const th = from + (Math.max(line, from + 0.05) - from) * t;
         // Thick on top, thinning toward the edge, which tucks in against the head.
-        const lift = r === NR ? 0.985 : 1.012 + vol * Math.max(0, Math.cos(th)) ** 0.6 * (1 - t * t * 0.7);
+        let lift = r === NR ? 0.985 : 1.012 + vol * Math.max(0, Math.cos(th)) ** 0.6 * (1 - t * t * 0.7);
+        lift = 0.985 + (lift - 0.985) * this.loft(th); // pressed flat under a hat
         const p = P(phi, th, lift);
         pos.push(p.x, p.y, p.z);
         const k = this.spec.fade ? THREE.MathUtils.smoothstep(t, 0.55, 1) * Math.max(0, 1 - c) * 0.5 : 0;
@@ -166,7 +182,7 @@ class Builder {
       }
       return;
     }
-    const from = Math.max(o.from ?? 0.35, this.underHat ? HAT_LINE : 0);
+    const from = this.start(o.from ?? 0.35);
     const NP = 40, NR = 16, pos: number[] = [], col: number[] = [], idx: number[] = [];
     const base = new THREE.Color(this.spec.color), accent = new THREE.Color(this.spec.accentColor);
     const yA = out * Math.cos(1.75), rA = out * Math.sin(1.75);
@@ -179,7 +195,8 @@ class Builder {
         let rad: number, y: number;
         if (t <= split) {
           const th = from + (1.75 - from) * (t / split);
-          rad = (1.04 + (out - 1.04) * (t / split)) * Math.sin(th); y = (1.04 + (out - 1.04) * (t / split)) * Math.cos(th);
+          const lift = 0.985 + (1.04 + (out - 1.04) * (t / split) - 0.985) * this.loft(th); // pressed flat under a hat
+          rad = lift * Math.sin(th); y = lift * Math.cos(th);
         } else {
           const tb = (t - split) / (1 - split);
           rad = rA + flare * tb * tb; y = yA + (o.yEnd - yA) * tb;
@@ -535,11 +552,11 @@ export class Hair {
   /**
    * @param R the head's radius (world units); the hair is built in the head bone's frame.
    * @param goo the head it rides (null: it doesn't ride, as in the face lab).
-   * @param underHat build only what a hat leaves showing.
+   * @param hatLine how far down a hat comes (HAT_LINES; 0: no hat): hair is pressed flat under it.
    * @param skin the body colour (a fade shades off to it).
    */
-  constructor(spec: HairSpec, private readonly R: number, private readonly goo: GooHead | null, underHat = false, skin = '#ffcb00') {
-    const b = new Builder(spec, underHat, new THREE.Color(skin));
+  constructor(spec: HairSpec, private readonly R: number, private readonly goo: GooHead | null, hatLine = 0, skin = '#ffcb00') {
+    const b = new Builder(spec, hatLine, new THREE.Color(skin));
     build(b, spec);
     let count = 0, indices = 0;
     for (const pc of b.pieces) { count += pc.geo.attributes.position.count; indices += pc.geo.index!.count; }

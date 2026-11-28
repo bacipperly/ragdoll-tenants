@@ -191,8 +191,8 @@ export const UPRIGHT = {
   kd: 34,
   /**
    * Belly inertia alone undersells the chest, head and fins on top; this fattens it.
-   * Keep kd · inertiaBoost · timestep around 1 or below (here 34 · 3 / 90 ≈ 1.13, at the 90 Hz step), or the
-   * explicit torque overshoots each step and blows up.
+   * The torque is implicit (it allows for the bare belly turning this much faster), so
+   * it doesn't overshoot at a coarse step; kp and kd were tuned at a 90 Hz step.
    */
   inertiaBoost: 3,
   turnRate: 11, // rad/s the facing target can slew at

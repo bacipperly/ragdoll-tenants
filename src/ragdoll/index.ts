@@ -13,7 +13,7 @@ export { HAT } from './hat';
 export { Accents, ACCENT_KINDS, ACTIVITIES, type AccentKind, type Activity, type AccentSubject } from './accents';
 
 /** Fixed physics step. Small bodies at this scale need a short step to stay stable. */
-export const FIXED_DT = 1 / 90;
+export const FIXED_DT = 1 / 60;
 /** Never simulate more than this per frame, so a long pause (background tab) can't explode it. */
 const MAX_FRAME_SECONDS = 0.1;
 

@@ -17,6 +17,9 @@ import { HAT, Hat } from './hat';
 import { Skirt, hoodDown, disposeMesh, type LegBones } from './garments';
 import { GesturePlayer, GESTURE_NAMES, type GestureEvent, type GestureName } from './gestures';
 
+/** The step the upright gains were tuned at (see applyUpright). */
+const UPRIGHT_TUNED_DT = 1 / 90;
+
 /*
  * An active ragdoll: a physics skeleton of capsules with a smooth skin draped over it.
  *
@@ -1176,7 +1179,7 @@ export class ActiveRagdoll implements AccentSubject {
       this.updateJump(dt);
       this.applyHover(dt, t, lift);
       this.applyMove(wantX, wantZ, strength * steady * steady);
-      this.applyUpright(wantX, wantZ, speed, effort * (0.4 + 0.6 * steady));
+      this.applyUpright(dt, wantX, wantZ, speed, effort * (0.4 + 0.6 * steady));
     }
 
     this.updateClumsy(dt);
@@ -1792,7 +1795,7 @@ export class ActiveRagdoll implements AccentSubject {
   }
 
   /** PD torque: belly upright, facing `facing`, leaning into acceleration, waddling with the steps. */
-  private applyUpright(wantX: number, wantZ: number, speed: number, strength: number): void {
+  private applyUpright(dt: number, wantX: number, wantZ: number, speed: number, strength: number): void {
     const body = this.torso.body;
     // Forward lean: some with speed, more when wanted speed is ahead of actual (starting),
     // backward when it's behind (stopping). Measured along the facing direction.
@@ -1859,10 +1862,15 @@ export class ActiveRagdoll implements AccentSubject {
     const k = s < 1e-6 ? 2 : angle / s; // rotation vector = axis · angle
     body.angvel(this.angVel as RAPIER.Vector);
 
-    const I = this.torsoInertia * strength;
-    this.torque.x = I * (UPRIGHT.kp * this.qErr.x * k - UPRIGHT.kd * this.angVel.x);
-    this.torque.y = I * (UPRIGHT.kp * this.qErr.y * k - UPRIGHT.kd * this.angVel.y);
-    this.torque.z = I * (UPRIGHT.kp * this.qErr.z * k - UPRIGHT.kd * this.angVel.z);
+    // Implicit ("stable") PD: it allows for how far this step's torque will turn the belly
+    // (inertiaBoost times faster than I assumes), so it can't overshoot whatever the step.
+    // Scaled to match the strength the gains were tuned to at a 90 Hz step.
+    const B = UPRIGHT.inertiaBoost, kp = UPRIGHT.kp, kd = UPRIGHT.kd + kp * dt;
+    const tuned = 1 + B * UPRIGHT_TUNED_DT * (UPRIGHT.kd + kp * UPRIGHT_TUNED_DT);
+    const I = this.torsoInertia * strength * tuned / (1 + strength * B * dt * kd);
+    this.torque.x = I * (kp * this.qErr.x * k - kd * this.angVel.x);
+    this.torque.y = I * (kp * this.qErr.y * k - kd * this.angVel.y);
+    this.torque.z = I * (kp * this.qErr.z * k - kd * this.angVel.z);
     body.addTorque(this.torque, true);
   }
 

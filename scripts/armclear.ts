@@ -1,6 +1,6 @@
-// Fins against legs: how deep a fin pushes into a leg (skin thickness included)
+// Arms against legs: how deep an arm pushes into a leg (skin thickness included)
 // during a jump and other moves, from the physics capsules. Above 0: they overlap.
-//   npx tsx scripts/finclear.ts [model.glb]
+//   npx tsx scripts/armclear.ts [model.glb]
 import * as THREE from 'three';
 import { RagdollPhysics, RAPIER, recipeFromEditor, prepareBodyModel, setBodyModel, calibrate, setProportionCalibration, bodyModel } from '../src/ragdoll';
 import { loadModelFile } from './modelfile';
@@ -15,7 +15,7 @@ const r = phys.createRagdoll({ recipe: recipeFromEditor('T', '#ffcb00', 'calm') 
 const D = r.dims, M = bodyModel()?.measures;
 // Skin thickness round each bone: the model's (scaled to this tenant) or the generated skin's.
 const scale = M ? D.height / M.height : 1;
-const finR = M ? M.finHalfWidth * scale : Math.max(...D.skin.arm.map((p: number[]) => p[1]));
+const armR = M ? M.armHalfWidth * scale : Math.max(...D.skin.arm.map((p: number[]) => p[1]));
 const legR = M ? M.legHalfWidth * scale : Math.max(...D.skin.leg.map((p: number[]) => p[1]));
 const seg = (name: string) => {
   const p = r.parts.get(name), b = p.body, t = b.translation(), q = b.rotation();
@@ -31,9 +31,9 @@ const segDist = (a: readonly [THREE.Vector3, THREE.Vector3], b: readonly [THREE.
 let where = '';
 const depth = () => {
   let worst = -Infinity;
-  for (const sd of ['L', 'R']) for (const fin of ['forearm', 'upperArm']) for (const leg of ['thigh', 'shin']) {
-    const d = finR + legR - segDist(seg(fin + sd), seg(leg + sd));
-    if (d > worst) { worst = d; where = `${fin}${sd}/${leg}${sd} (${r.jumpPhase}${r.air ? ` air ${r.air.toFixed(2)}` : ''})`; }
+  for (const sd of ['L', 'R']) for (const arm of ['forearm', 'upperArm']) for (const leg of ['thigh', 'shin']) {
+    const d = armR + legR - segDist(seg(arm + sd), seg(leg + sd));
+    if (d > worst) { worst = d; where = `${arm}${sd}/${leg}${sd} (${r.jumpPhase}${r.air ? ` air ${r.air.toFixed(2)}` : ''})`; }
   }
   return worst;
 };
@@ -49,4 +49,4 @@ r.setMoveInput(0, 0); step(1);
 run('jump', 1.6, () => r.jump());
 run('stomp', 1.6, () => r.playGesture('stomp'));
 run('celebrate', 2, () => r.playGesture('celebrate'));
-console.log(`${file ?? 'generated body'}: deepest fin-into-leg overlap, as a share of the leg's thickness (≤0: clear)\n  ${out.join(' · ')}`);
+console.log(`${file ?? 'generated body'}: deepest arm-into-leg overlap, as a share of the leg's thickness (≤0: clear)\n  ${out.join(' · ')}`);

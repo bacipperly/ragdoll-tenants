@@ -1,4 +1,4 @@
-// Fin elbow bend direction (forward vs sideways) and head squish amounts.
+// Arm elbow bend direction (forward vs sideways) and head squish amounts.
 import * as THREE from 'three';
 import { RagdollPhysics, RAPIER } from '../src/ragdoll';
 import { SQUISH } from '../src/ragdoll/config';

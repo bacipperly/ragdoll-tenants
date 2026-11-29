@@ -2,7 +2,7 @@
  * Reactions and gestures: short one-off moves played over the mood.
  *
  * Each is a little animation of LETTERS (the same alphabet as moods, see mood.ts), plus
- * a few EXTRAS for things the symmetric letters can't say: one fin waving, one leg
+ * a few EXTRAS for things the symmetric letters can't say: one arm waving, one leg
  * stomping, spinning round, bowing low, sinking down. Some also fire EVENTS (a hop, a
  * stomp's thump) at a moment in the move.
  *
@@ -15,9 +15,9 @@ import type { Letter, Word } from './mood';
 /** Things only gestures do, all 0 at rest. Angles in radians. */
 export interface Extras {
   yaw: number; // turn the whole body (a spin)
-  finRaiseL: number; finRaiseR: number; // raise one fin (out and up)
-  finFwdL: number; finFwdR: number; // swing one fin forward
-  elbowL: number; elbowR: number; // bend one fin forward at the elbow
+  armRaiseL: number; armRaiseR: number; // raise one arm (out and up)
+  armFwdL: number; armFwdR: number; // swing one arm forward
+  elbowL: number; elbowR: number; // bend one arm forward at the elbow
   legLiftL: number; legLiftR: number; // lift one leg (knee up)
   chestRoll: number; // roll the chest side to side
   bellyRoll: number; // roll the whole body side to side
@@ -58,15 +58,15 @@ const osc = (t: number, hz: number, phase = 0) => Math.sin(TAU * hz * t + phase)
 const hold = (p: number, a: number, b: number, c: number, d: number) => smooth(p, a, b) * (1 - smooth(p, c, d));
 
 export const GESTURES = {
-  /** One fin up, waving. */
+  /** One arm up, waving. */
   wave: {
     seconds: 1.6, blendIn: 0.12, blendOut: 0.2,
     letters: { headTilt: 0.35, smile: 1, eyeOpen: 0.2, browShow: 0.3, browHeight: 0.5 },
     frame(_p, t, o) {
-      // The whole fin, held straight, swings side to side from the shoulder.
-      o.extras.finRaiseR = 1.55 + 0.28 * osc(t, 2.5);
-      o.extras.finFwdR = 0.3;
-      o.extras.elbowR = -0.4; // undoes the fin's resting curl
+      // The whole arm, held straight, swings side to side from the shoulder.
+      o.extras.armRaiseR = 1.55 + 0.28 * osc(t, 2.5);
+      o.extras.armFwdR = 0.3;
+      o.extras.elbowR = -0.4; // undoes the arm's resting curl
     },
   },
   /** A happy little jump. */
@@ -74,16 +74,16 @@ export const GESTURES = {
     seconds: 0.9, blendIn: 0.08, blendOut: 0.25, events: [{ at: 0, event: 'littleHop' }],
     letters: { smile: 1, mouthOpen: 0.4, eyeOpen: 0.3 },
     frame(p, _t, o) {
-      o.extras.finRaiseL = o.extras.finRaiseR = 0.5 * bell(p, 0.4, 0.2);
+      o.extras.armRaiseL = o.extras.armRaiseR = 0.5 * bell(p, 0.4, 0.2);
     },
   },
-  /** A full turn on the spot, fins flung out. */
+  /** A full turn on the spot, arms flung out. */
   spin: {
     seconds: 1.1, blendIn: 0.08, blendOut: 0.15,
-    letters: { finsSpread: 1, smile: 1, mouthOpen: 0.5, eyeOpen: -0.35, headPitch: 0.3 },
+    letters: { armsSpread: 1, smile: 1, mouthOpen: 0.5, eyeOpen: -0.35, headPitch: 0.3 },
     frame(p, _t, o) {
       o.extras.yaw = TAU * smooth(p, 0.05, 0.9);
-      o.extras.finRaiseL = o.extras.finRaiseR = 0.8;
+      o.extras.armRaiseL = o.extras.armRaiseR = 0.8;
     },
   },
   /** A full-body jiggle. */
@@ -94,15 +94,15 @@ export const GESTURES = {
       const w = osc(t, 3.5);
       o.extras.chestRoll = 0.35 * w;
       o.extras.bellyRoll = -0.15 * w;
-      o.extras.finRaiseL = 0.4 + 0.35 * w;
-      o.extras.finRaiseR = 0.4 - 0.35 * w;
+      o.extras.armRaiseL = 0.4 + 0.35 * w;
+      o.extras.armRaiseR = 0.4 - 0.35 * w;
       o.letters.headTilt = 0.6 * osc(t, 3.5, Math.PI / 2);
     },
   },
   /** A low, polite bow. */
   bow: {
     seconds: 1.8, blendIn: 0.1, blendOut: 0.25,
-    letters: { finsBack: -0.3, finsSpread: -0.6, elbowBend: 0.2, smile: 0.5 },
+    letters: { armsBack: -0.3, armsSpread: -0.6, elbowBend: 0.2, smile: 0.5 },
     frame(p, _t, o) {
       // Feet planted: the belly tips only a little (the legs swing to stay under it), and
       // the real bend is at the waist, head down, eyes closed.
@@ -119,7 +119,7 @@ export const GESTURES = {
   slump: {
     seconds: 2.1, blendIn: 0.15, blendOut: 0.4,
     letters: {
-      spine: -1, headPitch: -1, finsLift: -1, finsSpread: -0.3, tension: -0.8, energy: -1,
+      spine: -1, headPitch: -1, armsLift: -1, armsSpread: -0.3, tension: -0.8, energy: -1,
       eyeOpen: -0.5, smile: -0.3, mouthOpen: 0.2,
     },
     frame(_p, _t, o) {
@@ -131,7 +131,7 @@ export const GESTURES = {
     seconds: 1.5, blendIn: 0.06, blendOut: 0.2,
     events: [{ at: 0.24, event: 'thump' }, { at: 0.49, event: 'thump' }, { at: 0.74, event: 'thump' }],
     letters: {
-      browShow: 1, browAngle: 0.9, browHeight: -0.4, smile: -0.7, finsBack: 0.5, finsSpread: 0.5, spine: -0.2, lean: 0.15,
+      browShow: 1, browAngle: 0.9, browHeight: -0.4, smile: -0.7, armsBack: 0.5, armsSpread: 0.5, spine: -0.2, lean: 0.15,
     },
     frame(p, _t, o) {
       // The legs are short stubs, so the knee has to come right up for it to read.
@@ -143,15 +143,15 @@ export const GESTURES = {
       o.extras.bellyRoll = 0.08 * (smooth(p, 0.04, 0.17) - 2 * smooth(p, 0.29, 0.42) + 2 * smooth(p, 0.54, 0.67) - smooth(p, 0.8, 0.95));
     },
   },
-  /** Something's coming at its face: steps back, head jerks back, fins up in front, eyes squeezed shut. */
+  /** Something's coming at its face: steps back, head jerks back, arms up in front, eyes squeezed shut. */
   flinch: {
     seconds: 0.9, blendIn: 0.05, blendOut: 0.45, events: [{ at: 0, event: 'recoil' }],
     letters: {
-      spine: 0.5, headPitch: 0.9, lean: -1, finsSpread: -0.4, finsBack: -1, elbowBend: 0.3, finsLift: 0.6, tension: 0.6,
+      spine: 0.5, headPitch: 0.9, lean: -1, armsSpread: -0.4, armsBack: -1, elbowBend: 0.3, armsLift: 0.6, tension: 0.6,
       eyeOpen: -1, smile: -0.6, browShow: 0.8, browAngle: -0.6,
     },
     frame(_p, _t, o) {
-      o.extras.finFwdL = o.extras.finFwdR = 0.5;
+      o.extras.armFwdL = o.extras.armFwdR = 0.5;
       o.extras.headDown = -0.25;
     },
   },
@@ -159,40 +159,40 @@ export const GESTURES = {
   startle: {
     seconds: 1.4, blendIn: 0.04, blendOut: 0.35, events: [{ at: 0, event: 'smallHop' }],
     letters: {
-      spine: 0.7, headPitch: 0.4, lean: -0.3, finsSpread: 0.5, tremble: 0.3,
+      spine: 0.7, headPitch: 0.4, lean: -0.3, armsSpread: 0.5, tremble: 0.3,
       eyeOpen: 1, mouthOpen: 0.6, browShow: 1, browHeight: 1, browAngle: -0.3, smile: -0.25, tongue: 0, gazeY: 0,
     },
     frame(p, _t, o) {
       // Hands thrown up, held up while it gets over it, then lowered.
       const up = hold(p, 0, 0.05, 0.6, 0.9);
-      o.extras.finRaiseL = o.extras.finRaiseR = 1.5 * up;
+      o.extras.armRaiseL = o.extras.armRaiseR = 1.5 * up;
       o.extras.elbowL = o.extras.elbowR = 0.3 * up;
     },
   },
-  /** "YES!": winds up, springs up with both fins thrown up in a V, then two fist pumps. */
+  /** "YES!": winds up, springs up with both arms thrown up in a V, then two fist pumps. */
   celebrate: {
     seconds: 2.0, blendIn: 0.06, blendOut: 0.18, events: [{ at: 0.14, event: 'hop' }],
     letters: { smile: 1, eyeOpen: -0.6, energy: 1 },
     frame(p, _t, o) {
-      // Wind-up: a crouch with the fins pulled down and back, head down.
+      // Wind-up: a crouch with the arms pulled down and back, head down.
       const windUp = hold(p, 0, 0.08, 0.1, 0.15);
-      // The V: straight fins thrown up, held, then two pumps (down a little, back up).
+      // The V: straight arms thrown up, held, then two pumps (down a little, back up).
       const v = hold(p, 0.12, 0.2, 0.8, 0.95);
       const pumps = bell(p, 0.55, 0.05) + bell(p, 0.7, 0.05);
-      o.extras.finRaiseL = o.extras.finRaiseR = -0.15 * windUp + v * (1.75 - 0.7 * pumps); // (a small wind-up keeps the fins clear of the bending knees)
+      o.extras.armRaiseL = o.extras.armRaiseR = -0.15 * windUp + v * (1.75 - 0.7 * pumps); // (a small wind-up keeps the arms clear of the bending knees)
       o.extras.elbowL = o.extras.elbowR = -0.4 * v + 0.9 * pumps;
       o.extras.dip = 0.04 * windUp + 0.02 * pumps;
       o.letters.headPitch = -0.5 * windUp + 0.6 * v;
       o.letters.spine = -0.4 * windUp + 0.7 * v;
-      o.letters.finsBack = 0.8 * windUp;
+      o.letters.armsBack = 0.8 * windUp;
       o.letters.mouthOpen = 0.8 * v + 0.2 * pumps;
     },
   },
-  /** "Dunno": fins out, elbows bent, head cocked, brows up. */
+  /** "Dunno": arms out, elbows bent, head cocked, brows up. */
   shrug: {
     seconds: 1.1, blendIn: 0.2, blendOut: 0.3,
     letters: {
-      finsSpread: 0.9, finsLift: 0.35, elbowBend: 0.9, finsBack: -0.3, headTilt: 0.5, spine: 0.1,
+      armsSpread: 0.9, armsLift: 0.35, elbowBend: 0.9, armsBack: -0.3, headTilt: 0.5, spine: 0.1,
       browShow: 0.7, browHeight: 0.8, smile: 0, gazeY: 0.3,
     },
   },
@@ -205,7 +205,7 @@ export const GESTURES = {
       o.extras.dip = -0.012 * inhale + 0.025 * exhale;
       o.letters.spine = 0.4 * inhale - 0.7 * exhale;
       o.letters.headPitch = 0.3 * inhale - 0.5 * exhale;
-      o.letters.finsLift = -0.6 * exhale;
+      o.letters.armsLift = -0.6 * exhale;
       // The mouth opens for the breath in and stays open while it's let out.
       o.letters.mouthOpen = 0.35 * smooth(p, 0.04, 0.16);
     },
@@ -233,7 +233,7 @@ export type GestureName = keyof typeof GESTURES;
 export const GESTURE_NAMES = Object.keys(GESTURES) as GestureName[];
 
 const EXTRA_KEYS: (keyof Extras)[] = [
-  'yaw', 'finRaiseL', 'finRaiseR', 'finFwdL', 'finFwdR', 'elbowL', 'elbowR', 'legLiftL', 'legLiftR',
+  'yaw', 'armRaiseL', 'armRaiseR', 'armFwdL', 'armFwdR', 'elbowL', 'elbowR', 'legLiftL', 'legLiftR',
   'chestRoll', 'bellyRoll', 'bow', 'waist', 'headDown', 'eyesShut', 'dip',
 ];
 

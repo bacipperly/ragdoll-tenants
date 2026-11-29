@@ -25,7 +25,7 @@ export interface TraitEffects {
     /** Overall size: every length and thickness scales by this (a baby is small all over). */
     size: number;
     headSize: number; bodyWidth: number; bodyHeight: number; legLength: number; legThickness: number;
-    finLength: number; finWidth: number; shoulderWidth: number; hipWidth: number; eyeSize: number;
+    armLength: number; armWidth: number; shoulderWidth: number; hipWidth: number; eyeSize: number;
     butt: number;
     waistAdd: number; waistKeep: number; eyeHeightAdd: number;
   };
@@ -55,7 +55,7 @@ export function traitEffects(t: { age: number; weight: number; fitness: number }
 
   return {
     proportions: {
-      // Babies: big head and eyes, short legs, fins and body. Seniors: a little smaller
+      // Babies: big head and eyes, short legs, arms and body. Seniors: a little smaller
       // and slighter. Heavy: wider everywhere, no waist. Athletic: broad shoulders, a taper.
       size: 1 - 0.3 * young - 0.04 * old,
       headSize: 1 + 0.35 * young - 0.03 * old,
@@ -63,8 +63,8 @@ export function traitEffects(t: { age: number; weight: number; fitness: number }
       bodyHeight: 1 - 0.25 * young - 0.06 * old,
       legLength: 1 - 0.35 * young,
       legThickness: 1 + 0.1 * young - 0.1 * old + 0.35 * heavy - 0.25 * slim + 0.15 * fit,
-      finLength: 1 - 0.3 * young,
-      finWidth: 1 - 0.1 * old + 0.3 * heavy - 0.2 * slim + 0.15 * fit,
+      armLength: 1 - 0.3 * young,
+      armWidth: 1 - 0.1 * old + 0.3 * heavy - 0.2 * slim + 0.15 * fit,
       shoulderWidth: 1 + 0.1 * heavy + 0.3 * fit - 0.1 * unfit,
       hipWidth: 1 + 0.25 * heavy - 0.1 * slim + 0.1 * unfit,
       eyeSize: 1 + 0.3 * young - 0.12 * old,
@@ -93,16 +93,16 @@ export function traitEffects(t: { age: number; weight: number; fitness: number }
     squish: 1 + 0.5 * young + 0.4 * heavy,
     clumsy: Math.max(0.2, 1 + 0.7 * young + 0.5 * old + 0.3 * heavy + 0.4 * unfit - 0.5 * fit),
     posture: {
-      // Baby: loose, wobbly, a bit bouncy, fins out for balance, looking up.
+      // Baby: loose, wobbly, a bit bouncy, arms out for balance, looking up.
       // Senior: stooped, leaning in, slow, short steps, a slight tremble.
-      // Heavy: fins held out around the belly, a little leaned back, less energy.
+      // Heavy: arms held out around the belly, a little leaned back, less energy.
       // Athletic: chest up, chin up, springy. Out of shape: a slouch, low energy.
       spine: -0.45 * old + 0.3 * fit - 0.2 * unfit,
       lean: 0.15 * old - 0.1 * heavy,
       headPitch: 0.1 * young - 0.1 * old + 0.15 * fit,
-      finsLift: 0.15 * young,
-      finsSpread: 0.45 * heavy,
-      finsBack: -0.1 * old,
+      armsLift: 0.15 * young,
+      armsSpread: 0.45 * heavy,
+      armsBack: -0.1 * old,
       elbowBend: 0.2 * young + 0.3 * old,
       energy: 0.2 * young - 0.35 * old - 0.2 * heavy + 0.25 * fit - 0.2 * unfit,
       stride: -0.4 * old,

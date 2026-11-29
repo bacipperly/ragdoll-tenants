@@ -39,7 +39,7 @@ export const TENANT_YELLOW = '#ffcb00';
 export const RECIPE_LIMITS: Record<string, [number, number]> = {
   age: [0, 1], weight: [-1, 1], fitness: [-1, 1],
   headSize: [0.5, 1.8], headFloat: [0, 4], bodyWidth: [0.5, 1.8], bodyHeight: [0.3, 1.8],
-  legLength: [0.4, 2.5], legThickness: [0.5, 1.8], finLength: [0.3, 1.8], finWidth: [0.4, 2.2],
+  legLength: [0.4, 2.5], legThickness: [0.5, 1.8], armLength: [0.3, 1.8], armWidth: [0.4, 2.2],
   shoulderWidth: [0.5, 2], hipWidth: [0.5, 2], waist: [0, 0.6], butt: [0, 1.5],
   eyeSize: [0.5, 1.8], eyeSpacing: [0.6, 1.5], eyeHeight: [-0.3, 0.3], lashes: [0, 1], blush: [0, 1], mouthWidth: [0.5, 2],
 };
@@ -70,6 +70,15 @@ export function loadIntoEditor(r: Recipe): void {
  * understands. Returns null if it isn't recognisably a recipe at all.
  * @param fallback the look to fill gaps from (defaults to the current editor look)
  */
+/** The arms were called fins: older recipes say finLength and finWidth. */
+function armsNotFins(p: unknown): unknown {
+  if (!p || typeof p !== 'object') return p;
+  const o = { ...(p as Record<string, unknown>) };
+  if ('finLength' in o && !('armLength' in o)) o.armLength = o.finLength;
+  if ('finWidth' in o && !('armWidth' in o)) o.armWidth = o.finWidth;
+  return o;
+}
+
 export function parseRecipe(data: unknown, fallback?: Recipe): Recipe | null {
   if (!data || typeof data !== 'object') return null;
   const d = data as Record<string, unknown>;
@@ -91,7 +100,7 @@ export function parseRecipe(data: unknown, fallback?: Recipe): Recipe | null {
     color: typeof d.color === 'string' && /^#[0-9a-f]{6}$/i.test(d.color) ? d.color.toLowerCase() : base.color,
     mood: typeof d.mood === 'string' && (MOOD_NAMES as string[]).includes(d.mood) ? (d.mood as MoodName) : base.mood,
     traits: nums(d.traits, base.traits),
-    proportions: nums(d.proportions, base.proportions),
+    proportions: nums(armsNotFins(d.proportions), base.proportions),
     // Older recipes have no outfit: they wear nothing, as before.
     outfit: parseOutfit(d.outfit),
   };
@@ -126,7 +135,7 @@ export function randomRecipe(base: Recipe, rand: () => number = Math.random): Re
     ...P,
     headSize: near(P.headSize, 0.1), bodyWidth: near(P.bodyWidth, 0.1), bodyHeight: near(P.bodyHeight, 0.1),
     legLength: near(P.legLength, 0.15), legThickness: near(P.legThickness, 0.1),
-    finLength: near(P.finLength, 0.12), finWidth: near(P.finWidth, 0.15),
+    armLength: near(P.armLength, 0.12), armWidth: near(P.armWidth, 0.15),
     shoulderWidth: near(P.shoulderWidth, 0.15), hipWidth: near(P.hipWidth, 0.15),
     waist: Math.max(0, P.waist + between(-0.05, 0.2) * (r() < 0.4 ? 1 : 0)),
     butt: Math.max(0, P.butt + between(-0.25, 0.35)),

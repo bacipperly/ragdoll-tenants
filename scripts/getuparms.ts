@@ -1,5 +1,5 @@
-// Knocked over forward, backward and sideways: do tenants get up with their fins?
-// Checks how they land, that the get-up uses the push (fins on the floor), and how long it takes.
+// Knocked over forward, backward and sideways: do tenants get up with their arms?
+// Checks how they land, that the get-up uses the push (arms on the floor), and how long it takes.
 import * as THREE from 'three';
 import { RagdollPhysics, RAPIER, randomRecipe, recipeFromEditor } from '../src/ragdoll';
 const phys = await RagdollPhysics.create();
@@ -23,7 +23,7 @@ const fwd = (r: any) => { const o = r.parts.get('torso').body.rotation(); return
 const landed = crowd.map((r) => { const f = fwd(r); return f.y < -0.4 ? 'face down' : f.y > 0.4 ? 'face up' : 'on side'; });
 crowd.forEach((r) => r.setKnockedOut(false));
 const phases = crowd.map(() => new Set<string>());
-const finLow = crowd.map(() => 9);
+const armLow = crowd.map(() => 9);
 const stood = crowd.map(() => -1);
 let t = 0;
 step(6, () => {
@@ -33,7 +33,7 @@ step(6, () => {
     if (r.getUp === 'push' && r.getUpProgress < 0.6) {
       for (const s of ['L', 'R']) {
         const p = r.parts.get(`forearm${s}`).body.translation();
-        finLow[i] = Math.min(finLow[i], p.y);
+        armLow[i] = Math.min(armLow[i], p.y);
       }
     }
     const tilt = Math.abs(Math.acos(Math.min(1, up(r).y)) - r.restTilt) * 57.3; // from its resting tilt (crawling babies)
@@ -45,6 +45,6 @@ crowd.forEach((r: any, i) => {
   const used = [...phases[i]].filter((p) => p !== 'none').join('+') || 'none';
   const good = stood[i] > 0 && (landed[i] === 'face down' || landed[i] === 'face up' || landed[i] === 'on side' ? used.includes('push') : true);
   if (!good) ok = false;
-  console.log(`${good ? 'OK ' : 'BAD'} shoved ${dirs[i % 4][0].padEnd(10)} landed ${landed[i].padEnd(9)} | ${used.padEnd(9)} | fin centre lowest ${finLow[i] < 9 ? finLow[i].toFixed(3) : '—'} | stood after ${stood[i] > 0 ? stood[i].toFixed(1) + ' s' : 'NEVER'} | ${r.recipe.name}`);
+  console.log(`${good ? 'OK ' : 'BAD'} shoved ${dirs[i % 4][0].padEnd(10)} landed ${landed[i].padEnd(9)} | ${used.padEnd(9)} | arm centre lowest ${armLow[i] < 9 ? armLow[i].toFixed(3) : '—'} | stood after ${stood[i] > 0 ? stood[i].toFixed(1) + ' s' : 'NEVER'} | ${r.recipe.name}`);
 });
 console.log(ok ? 'all OK' : 'SOME FAILED');

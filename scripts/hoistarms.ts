@@ -1,4 +1,4 @@
-// Where do the fins point while hoisting another tenant overhead? (and while hugging a ball)
+// Where do the arms point while hoisting another tenant overhead? (and while hugging a ball)
 import * as THREE from 'three';
 import { RagdollPhysics, RAPIER, recipeFromEditor } from '../src/ragdoll';
 import { Carry, Things } from '../src/things';
@@ -19,7 +19,7 @@ const report = (label: string) => {
     const q = fo.rotation(); const tip = new THREE.Vector3(0, -a.dims.forearmLen / 2, 0).applyQuaternion(new THREE.Quaternion(q.x, q.y, q.z, q.w)).add(fo.translation() as any);
     const uq = up.rotation(); const dir = new THREE.Vector3(0, -1, 0).applyQuaternion(new THREE.Quaternion(uq.x, uq.y, uq.z, uq.w));
     const side = Math.hypot(tip.x - head.x, tip.z - head.z);
-    console.log(label, s, 'upper fin angle from hanging', (Math.acos(dir.y * -1) * 57.3).toFixed(0) + '°',
+    console.log(label, s, 'upper arm angle from hanging', (Math.acos(dir.y * -1) * 57.3).toFixed(0) + '°',
       '| tip above head centre', (tip.y - head.y).toFixed(2), '| tip out from head axis', side.toFixed(2), '(head r', R.toFixed(2) + ')', side > R ? 'VISIBLE beside head' : 'hidden behind head');
   }
 };

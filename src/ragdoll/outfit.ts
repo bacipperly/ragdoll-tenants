@@ -3,7 +3,7 @@
  *
  * Most clothes are PAINTED onto the skin by its shader: shirt, pants, socks, shoes,
  * gloves and tattoos cost no extra meshes and fit every body, because the skin knows,
- * for every point, which part it's on (belly, leg, fin, butt), how far along a limb it
+ * for every point, which part it's on (belly, leg, arm, butt), how far along a limb it
  * is, its height on the body and its angle round it (see blendskin.ts: clothA, clothB).
  * Each garment is then just a few numbers: where its edges are.
  *
@@ -32,11 +32,11 @@ const PATTERN_CELL: Record<ShirtPattern, number> = {
 export type TattooShape = 'heart' | 'star' | 'ring';
 export const TATTOO_SHAPES: TattooShape[] = ['heart', 'star', 'ring'];
 /** Where a tattoo goes. L/R are the tenant's own left and right. */
-export type TattooSpot = 'chest' | 'back' | 'finL' | 'finR' | 'legL' | 'legR';
-export const TATTOO_SPOTS: TattooSpot[] = ['chest', 'back', 'finL', 'finR', 'legL', 'legR'];
+export type TattooSpot = 'chest' | 'back' | 'armL' | 'armR' | 'legL' | 'legR';
+export const TATTOO_SPOTS: TattooSpot[] = ['chest', 'back', 'armL', 'armR', 'legL', 'legR'];
 
 export interface Outfit {
-  /** length: 0 a crop top … 1 down over the hips. sleeves: 0 none … 1 to the fin tips. patternColor: the pattern's second colour. */
+  /** length: 0 a crop top … 1 down over the hips. sleeves: 0 none … 1 to the arm tips. patternColor: the pattern's second colour. */
   shirt: { color: string; length: number; sleeves: number; pattern: ShirtPattern; patternColor: string } | null;
   /** Worn over any shirt: long sleeves, a hood (up over the head, or down on the back), a front pocket. */
   hoodie: { color: string; hoodUp: boolean; pocket: boolean } | null;
@@ -64,7 +64,7 @@ export interface Outfit {
   backpack: { color: string } | null;
   /** A shoulder bag on a strap across the body. */
   bag: { color: string } | null;
-  /** A walking cane, in one fin. */
+  /** A walking cane, in one arm. */
   cane: { color: string } | null;
   /** Hair (see hair.ts). The plain character is bald; this is a look you add. */
   hair: HairSpec | null;
@@ -88,6 +88,9 @@ const obj = (v: unknown): Record<string, unknown> | null => (v && typeof v === '
 const pick = <T extends string>(v: unknown, from: readonly T[], fallback: T): T => (from.includes(v as T) ? (v as T) : fallback);
 
 /** Reads an outfit from anything, keeping only what it understands (missing = not worn). */
+/** Spots that were renamed: the belly moved up to the chest, and the arms were called fins. */
+const OLD_SPOT: Record<string, TattooSpot> = { belly: 'chest', finL: 'armL', finR: 'armR' };
+
 export function parseOutfit(data: unknown): Outfit {
   const d = obj(data);
   if (!d) return structuredClone(NO_OUTFIT);
@@ -123,7 +126,7 @@ export function parseOutfit(data: unknown): Outfit {
       fade: hr.fade === true,
     },
     tattoos: (Array.isArray(d.tattoos) ? d.tattoos : []).slice(0, MAX_TATTOOS).map(obj).filter((t) => t !== null).map((t) => ({
-      shape: pick(t.shape, TATTOO_SHAPES, 'heart'), spot: pick(t.spot === 'belly' ? 'chest' : t.spot, TATTOO_SPOTS, 'finL'), // the belly spot moved up to the chest
+      shape: pick(t.shape, TATTOO_SHAPES, 'heart'), spot: pick(OLD_SPOT[String(t.spot)] ?? t.spot, TATTOO_SPOTS, 'armL'),
       color: col(t.color, '#2b2d42'), size: num(t.size, 0.5),
     })),
   };
@@ -217,7 +220,7 @@ function randomAccessories(r: () => number, c: () => string, age: number): Pick<
 
 // ---------------------------------------------------------------- painting the skin
 
-const SPOT = { chest: [1, 0], back: [1, 0], finL: [3, 1], finR: [3, -1], legL: [2, 1], legR: [2, -1] } as const;
+const SPOT = { chest: [1, 0], back: [1, 0], armL: [3, 1], armR: [3, -1], legL: [2, 1], legR: [2, -1] } as const;
 
 /**
  * Paints an outfit onto a tenant's skin material. The garments are uniforms, so a new
@@ -226,7 +229,7 @@ const SPOT = { chest: [1, 0], back: [1, 0], finL: [3, 1], finR: [3, -1], legL: [
 export class OutfitPainter {
   private readonly u = {
     uShirt: { value: new THREE.Vector4() }, // on, bottom y, sleeve t, pattern (index in SHIRT_PATTERNS; 0 plain)
-    uPattern: { value: new THREE.Vector4() }, // repeats round the body, repeats round a fin, repeat size
+    uPattern: { value: new THREE.Vector4() }, // repeats round the body, repeats round an arm, repeat size
     uShirtTop: { value: 0 },
     uHoodie: { value: new THREE.Vector4() }, // on, pocket, pocket bottom y, pocket top y
     uShirtColor: { value: new THREE.Color() },
@@ -239,13 +242,13 @@ export class OutfitPainter {
     uShoesColor: { value: new THREE.Color() },
     uGloves: { value: new THREE.Vector4() }, // on, from t
     uGlovesColor: { value: new THREE.Color() },
-    // Tattoos: [region (0 none, 1 body, 2 leg, 3 fin), side, along, angle], [shape, size], colour.
+    // Tattoos: [region (0 none, 1 body, 2 leg, 3 arm), side, along, angle], [shape, size], colour.
     uTatA: { value: [new THREE.Vector4(), new THREE.Vector4()] },
     uTatB: { value: [new THREE.Vector4(), new THREE.Vector4()] },
     uTatC: { value: [new THREE.Color(), new THREE.Color()] },
     // The body's measurements, to turn angles and limb fractions into real distances.
-    uSizes: { value: new THREE.Vector4() }, // body radius, leg radius, fin radius, 0
-    uLengths: { value: new THREE.Vector4() }, // leg length, fin length
+    uSizes: { value: new THREE.Vector4() }, // body radius, leg radius, arm radius, 0
+    uLengths: { value: new THREE.Vector4() }, // leg length, arm length
   };
 
   constructor(material: THREE.MeshStandardMaterial, private readonly dims: BodyDims) {
@@ -254,9 +257,9 @@ export class OutfitPainter {
       for (const [h, rr] of p) { lo = Math.min(lo, h); hi = Math.max(hi, h); r = Math.max(r, rr); }
       return { len: hi - lo, r };
     };
-    const leg = extent(dims.skin.leg), fin = extent(dims.skin.arm);
-    this.u.uSizes.value.set(dims.bellyR, leg.r, fin.r * 0.8, 0);
-    this.u.uLengths.value.set(leg.len, fin.len, 0, 0);
+    const leg = extent(dims.skin.leg), arm = extent(dims.skin.arm);
+    this.u.uSizes.value.set(dims.bellyR, leg.r, arm.r * 0.8, 0);
+    this.u.uLengths.value.set(leg.len, arm.len, 0, 0);
     this.u.uShirtTop.value = dims.neckY - 0.012;
     material.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, this.u);
@@ -283,7 +286,7 @@ export class OutfitPainter {
       // Bottom: from a crop top just under the chest to down over the hips.
       const bottom = lerp(D.spineY + 0.35 * (D.shoulderY - D.spineY), D.hipY - 0.03, top.length);
       U.uShirt.value.set(1, bottom, top.sleeves * 0.97, SHIRT_PATTERNS.indexOf(top.pattern));
-      // A whole number of repeats round the body and the fins, so there's no seam at the back.
+      // A whole number of repeats round the body and the arms, so there's no seam at the back.
       const cell = PATTERN_CELL[top.pattern];
       const round = (r: number) => Math.max(3, Math.round((2 * Math.PI * r) / cell));
       U.uPattern.value.set(round(D.bellyR), round(U.uSizes.value.z), cell, 0);
@@ -330,7 +333,7 @@ varying vec3 vRest;
 `;
 
 const FRAGMENT_DECL = /* glsl */ `
-varying vec4 vClothA; // how much of this point is belly, leg, fin, butt
+varying vec4 vClothA; // how much of this point is belly, leg, arm, butt
 varying vec4 vClothB; // height on the body, fraction along a limb (0 root … 1 tip), angle round the body, angle round the limb
 varying vec3 vRest;   // rest-pose position: its x says which side a limb is on
 uniform vec4 uShirt; uniform vec4 uPattern; uniform vec4 uHoodie; uniform float uShirtTop; uniform vec3 uShirtColor; uniform vec3 uStripeColor;
@@ -368,7 +371,7 @@ float sdStar(vec2 p) {
 
 const FRAGMENT_PAINT = /* glsl */ `
 {
-  float body = part(vClothA.x), leg = part(vClothA.y), fin = part(vClothA.z), butt = part(vClothA.w);
+  float body = part(vClothA.x), leg = part(vClothA.y), arm = part(vClothA.z), butt = part(vClothA.w);
   float y = vClothB.x, t = vClothB.y;
   vec3 col = diffuseColor.rgb;
   float side = vRest.x >= 0.0 ? 1.0 : -1.0;
@@ -384,7 +387,7 @@ const FRAGMENT_PAINT = /* glsl */ `
     } else { // on a limb: round it, and along it (up toward the root)
       float r = A.x < 2.5 ? uSizes.y : uSizes.z, len = A.x < 2.5 ? uLengths.x : uLengths.y;
       p = vec2(wrapAngle(vClothB.w * side - A.w) * r, (A.z - t) * len);
-      w = (A.x < 2.5 ? leg : fin) * step(0.0, side * A.y);
+      w = (A.x < 2.5 ? leg : arm) * step(0.0, side * A.y);
     }
     p /= uTatB[i].y;
     float d = uTatB[i].x < 0.5 ? sdHeart(p) : uTatB[i].x < 1.5 ? sdStar(p) : abs(length(p) - 0.7) - 0.17;
@@ -404,13 +407,13 @@ const FRAGMENT_PAINT = /* glsl */ `
   }
   if (uShirt.x > 0.5) {
     float onBody = body * above(y, uShirt.y) * (1.0 - above(y, uShirtTop));
-    float onFin = fin * (1.0 - above(t, uShirt.z));
+    float onArm = arm * (1.0 - above(t, uShirt.z));
     // As for pants: summed, then sharpened, so the shoulder seam has no gap.
     float m = part((vClothA.x + vClothA.w) * above(y, uShirt.y) * (1.0 - above(y, uShirtTop)) + vClothA.z * (1.0 - above(t, uShirt.z)));
     vec3 c = uShirtColor;
     if (uShirt.w > 0.5) {
       // Pattern coordinates in repeats: round (a whole number of them) and up.
-      bool onF = onFin > onBody;
+      bool onF = onArm > onBody;
       // The body's angle comes from the rest position, per pixel: an angle passed from the
       // vertices would sweep the whole way round on the triangles across the back.
       float a = onF ? wrapAngle(vClothB.w * side) : atan(vRest.x, vRest.z), n = onF ? uPattern.y : uPattern.x;
@@ -437,7 +440,7 @@ const FRAGMENT_PAINT = /* glsl */ `
       }
       c = mix(c, uStripeColor, k);
     }
-    float hem = max(body * (1.0 - above(y, uShirt.y + 0.006)), fin * above(t, uShirt.z - 0.04)) * 0.15;
+    float hem = max(body * (1.0 - above(y, uShirt.y + 0.006)), arm * above(t, uShirt.z - 0.04)) * 0.15;
     if (uHoodie.x > 0.5) {
       // Ribbed cuffs and waistband are a bit deeper; then the pocket and drawstrings.
       hem *= 1.6;
@@ -465,7 +468,7 @@ const FRAGMENT_PAINT = /* glsl */ `
     vec3 c = mix(uShoesColor, vec3(0.92), above(t, 0.94) * 0.7);
     col = mix(col, c, leg * above(t, uShoes.y));
   }
-  if (uGloves.x > 0.5) col = mix(col, uGlovesColor, fin * above(t, uGloves.y));
+  if (uGloves.x > 0.5) col = mix(col, uGlovesColor, arm * above(t, uGloves.y));
   diffuseColor.rgb = col;
 }
 `;

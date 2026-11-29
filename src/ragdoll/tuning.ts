@@ -31,9 +31,9 @@ const ROOTS: Record<string, Num> = {
   TRAITS: TRAITS as unknown as Num,
 };
 
-/** The fins' gravity support is four config values (both segments, both sides) tuned as one. */
-const FIN_PARTS = ['upperArmL', 'upperArmR', 'forearmL', 'forearmR'];
-const FINS_PATH = 'GRAVITY_COMP.fins';
+/** The arms' gravity support is four config values (both segments, both sides) tuned as one. */
+const ARM_PARTS = ['upperArmL', 'upperArmR', 'forearmL', 'forearmR'];
+const ARMS_PATH = 'GRAVITY_COMP.arms';
 
 /** Finds the object and key a path points at, if it's a tunable number. */
 function resolve(path: string): { obj: Num; key: string } | null {
@@ -46,18 +46,18 @@ function resolve(path: string): { obj: Num; key: string } | null {
 }
 
 export function isTunable(path: string): boolean {
-  return path === FINS_PATH || resolve(path) !== null;
+  return path === ARMS_PATH || resolve(path) !== null;
 }
 
 export function getTunable(path: string): number {
-  if (path === FINS_PATH) return GRAVITY_COMP.upperArmL ?? 0;
+  if (path === ARMS_PATH) return GRAVITY_COMP.upperArmL ?? 0;
   const r = resolve(path);
   return r ? (r.obj[r.key] as number) : NaN;
 }
 
 export function setTunable(path: string, value: number): void {
   if (!Number.isFinite(value)) return;
-  if (path === FINS_PATH) { for (const k of FIN_PARTS) GRAVITY_COMP[k] = value; return; }
+  if (path === ARMS_PATH) { for (const k of ARM_PARTS) GRAVITY_COMP[k] = value; return; }
   const r = resolve(path);
   if (r) r.obj[r.key] = value;
 }
@@ -72,7 +72,7 @@ function snapshot(): void {
     }
   };
   for (const [name, obj] of Object.entries(ROOTS)) walk(name, obj);
-  codeDefaults.set(FINS_PATH, getTunable(FINS_PATH));
+  codeDefaults.set(ARMS_PATH, getTunable(ARMS_PATH));
 }
 snapshot();
 
@@ -100,11 +100,17 @@ export function feelOnly(t: Tuning): Tuning {
  * Puts every tunable back to config.ts, then applies `tuning` on top. Returns paths it
  * didn't recognise. With `keepLook`, the current look (PROPORTIONS, TRAITS) is left as it is.
  */
+/** The arms were called fins: "GAIT.finCurl" is now "GAIT.armCurl", "JUMP.finsUp" "JUMP.armsUp". */
+export function renamedFins(path: string): string {
+  return path.replace(/\.fin(s?)(?![a-z])/, '.arm$1');
+}
+
 export function applyTuning(tuning: Tuning, keepLook = false): string[] {
   for (const [path, v] of codeDefaults) if (!(keepLook && isLookPath(path))) setTunable(path, v);
   const unknown: string[] = [];
-  for (const [path, v] of Object.entries(tuning)) {
-    if (path.startsWith('_')) continue; // room for notes, e.g. "_comment"
+  for (const [saved, v] of Object.entries(tuning)) {
+    if (saved.startsWith('_')) continue; // room for notes, e.g. "_comment"
+    const path = renamedFins(saved);
     if (typeof v !== 'number' || !isTunable(path)) { unknown.push(path); continue; }
     if (keepLook && isLookPath(path)) continue;
     setTunable(path, v);

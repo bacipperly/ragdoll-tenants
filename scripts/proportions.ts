@@ -14,16 +14,16 @@ const cases: [string, Partial<typeof PROPORTIONS>][] = [
   ['stubby legs 0.4', { legLength: 0.4 }],
   ['wide body 1.8', { bodyWidth: 1.8 }],
   ['tall body 1.8', { bodyHeight: 1.8 }],
-  ['long fins 1.8', { finLength: 1.8, finWidth: 2.2 }],
-  ['fin length 1.8', { finLength: 1.8 }],
-  ['fin length 1.5', { finLength: 1.5 }],
-  ['fin width 2.2', { finWidth: 2.2 }],
+  ['long arms 1.8', { armLength: 1.8, armWidth: 2.2 }],
+  ['arm length 1.8', { armLength: 1.8 }],
+  ['arm length 1.5', { armLength: 1.5 }],
+  ['arm width 2.2', { armWidth: 2.2 }],
   ['broad shoulders', { shoulderWidth: 2 }],
   ['wide hips', { hipWidth: 2 }],
   ['narrow both', { shoulderWidth: 0.5, hipWidth: 0.5 }],
   ['waist pinch', { waist: 0.6, hipWidth: 1.6, shoulderWidth: 1.3 }],
-  ['all max', { headSize: 1.8, headFloat: 4, bodyWidth: 1.8, bodyHeight: 1.8, legLength: 2.5, legThickness: 1.8, finLength: 1.8, finWidth: 2.2 }],
-  ['all min', { headSize: 0.5, headFloat: 0, bodyWidth: 0.5, bodyHeight: 0.5, legLength: 0.4, legThickness: 0.5, finLength: 0.4, finWidth: 0.4 }],
+  ['all max', { headSize: 1.8, headFloat: 4, bodyWidth: 1.8, bodyHeight: 1.8, legLength: 2.5, legThickness: 1.8, armLength: 1.8, armWidth: 2.2 }],
+  ['all min', { headSize: 0.5, headFloat: 0, bodyWidth: 0.5, bodyHeight: 0.5, legLength: 0.4, legThickness: 0.5, armLength: 0.4, armWidth: 0.4 }],
 ];
 for (const [label, p] of cases) {
   Object.assign(PROPORTIONS, base, p);

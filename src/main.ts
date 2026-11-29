@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Accents, ACCENT_KINDS, ACTIVITIES, ActiveRagdoll, RagdollPhysics, RAPIER, loadBodyModel, setBodyModel, bodyModel, calibrate, setProportionCalibration, type Activity } from './ragdoll';
+import { loadSculptedBody, setSculptedBody, sculptedBody, calibrateSculpt, DEFAULT_LOOK, LOOK_RANGES, type SculptLook } from './ragdoll';
 import { bodyDims } from './ragdoll/proportions';
 import { TRAITS } from './ragdoll/config';
 import { ageName } from './ragdoll/traits';
@@ -104,7 +105,21 @@ let modelNote = '';
 /** The loaded body model's calibration and knee height (for the panel's live slider). */
 let bodyCal: ReturnType<typeof calibrate> = null;
 let bodyKnee = 0.6;
-if (MODEL && MODEL !== 'procedural') {
+// A prepared body (models/<name>.tenant.json, made by scripts/prepare-tenant.ts) wins:
+// the model's torso and legs with our balloon arms and the goo head (see sculpt.ts).
+const SCULPT = MODEL && MODEL !== 'procedural'
+  ? await fetch(`./models/${MODEL}.tenant.json`, { method: 'HEAD' }).then((r) => r.ok && (r.headers.get('content-type') ?? '').includes('json')).catch(() => false)
+  : false;
+if (SCULPT) {
+  // Look settings saved from the panel (models/<name>.look.json), over the drawing's.
+  const saved = await fetch(`./models/${MODEL}.look.json`).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
+  const s = await loadSculptedBody(`./models/${MODEL}.tenant.json`, saved as Partial<SculptLook>);
+  setSculptedBody(s);
+  bodyCal = calibrateSculpt(s);
+  bodyKnee = s.look.kneeHeight;
+  modelNote = `body      ${MODEL} (prepared: its torso and legs, our arms and head)\n`;
+  console.info('[sculpted body]', s.name, { landmarks: s.landmarks, look: s.look, calibration: bodyCal });
+} else if (MODEL && MODEL !== 'procedural') {
   try {
     // &weights=rig uses the model's own rig weights instead of ours (to compare).
     const weights = new URLSearchParams(location.search).get('weights');
@@ -414,8 +429,29 @@ thingsFolder.add({ reset: () => { carry.release(new THREE.Vector3()); things.res
 thingsFolder.close();
 
 // Expressive accents: what you're doing, and every accent on demand to look at.
+// The sculpted body's look, tuned live: each change rebuilds every tenant.
+if (sculptedBody()) {
+  const s = sculptedBody()!;
+  const lookFolder = gui.addFolder('Tenant body');
+  const rebuild = () => {
+    bodyCal = calibrateSculpt(s);
+    for (const t of [...crowd.tenants]) crowd.replace(t, t.recipe);
+  };
+  for (const k of Object.keys(LOOK_RANGES) as (keyof SculptLook)[]) {
+    const [lo, hi, step, name] = LOOK_RANGES[k];
+    lookFolder.add(s.look, k, lo, hi, step).name(name).onFinishChange(rebuild);
+  }
+  lookFolder.add({ copy: async () => {
+    const changed = Object.fromEntries(Object.entries(s.look).filter(([k, v]) => v !== DEFAULT_LOOK[k as keyof SculptLook]));
+    const text = JSON.stringify(changed, null, 2);
+    try { await navigator.clipboard.writeText(text); } catch { window.prompt(`Save as public/models/${MODEL}.look.json:`, text); }
+  } }, 'copy').name(`📋 Copy settings (for models/${MODEL}.look.json)`);
+  lookFolder.add({ reset: () => { Object.assign(s.look, DEFAULT_LOOK); lookFolder.controllersRecursive().forEach((c) => c.updateDisplay()); rebuild(); } }, 'reset').name('↺ Back to the drawing');
+  gui.$children.prepend(lookFolder.domElement);
+}
+
 // The imported body model, tuned live: drag, watch, and pass the number on.
-if (FINE_TUNING && MODEL && MODEL !== 'procedural') {
+if (FINE_TUNING && MODEL && MODEL !== 'procedural' && !sculptedBody()) {
   const bodyFolder = gui.addFolder('Body model');
   const tune = { knee: bodyKnee };
   bodyFolder.add(tune, 'knee', 0.3, 0.8, 0.01).name('knee height (0.75 = 75% up)')

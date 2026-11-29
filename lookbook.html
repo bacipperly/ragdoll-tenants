@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Tenant Lookbook</title>
+    <style>
+      html, body { margin: 0; background: #f4f3f0; font-family: system-ui, sans-serif; color: #263238; }
+      #top { padding: 10px 14px; font-size: 13px; line-height: 1.5; max-width: 900px; }
+      #top b { font-weight: 600; }
+      .key span { display: inline-block; width: 10px; height: 10px; margin: 0 4px 0 10px; vertical-align: -1px; }
+      #rows { display: flex; flex-wrap: wrap; gap: 14px; padding: 0 14px 20px; }
+      .view { background: #fff; border-radius: 8px; padding: 8px; box-shadow: 0 1px 3px #0002; }
+      .view h3 { margin: 0 0 6px; font-size: 13px; font-weight: 600; display: flex; justify-content: space-between; }
+      .view h3 small { font-weight: 400; color: #607d8b; }
+      .trio { display: flex; gap: 6px; }
+      .trio canvas { width: 180px; height: 270px; background: #fff; border: 1px solid #eceff1; }
+      .labels { display: flex; gap: 6px; font-size: 11px; color: #78909c; }
+      .labels div { width: 182px; text-align: center; }
+    </style>
+  </head>
+  <body>
+    <div id="top">
+      <b>Tenant lookbook</b> · the tenant at rest beside the drawing, from the same angles, scaled to the same height.
+      <span class="key"><span style="background:#e3b400"></span>both <span style="background:#2f7de1"></span>only the drawing
+      <span style="background:#e53935"></span>only ours</span>
+      <div id="status">Loading…</div>
+    </div>
+    <div id="rows"></div>
+    <script type="module" src="/src/lookbook.ts"></script>
+  </body>
+</html>

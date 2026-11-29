@@ -1,4 +1,4 @@
-// Crawling babies: on all fours at rest (belly tipped, knees and fins down on the
+// Crawling babies: on all fours at rest (belly tipped, knees and arms down on the
 // floor), crawl along steadily with diagonal pairs, cope with a shove and a knockout
 // (getting back onto all fours), and toddlers still walk upright.
 import * as THREE from 'three';
@@ -22,8 +22,8 @@ const y = b.parts.get('torso').body.translation().y;
 ok(b.crawling > 0.99, `baby crawls (${b.crawling.toFixed(2)})`);
 ok(Math.abs(y - b.restHeight) < 0.02 && Math.abs(tiltOf(b) - b.restTilt) < 0.2,
   `at rest on all fours: belly ${y.toFixed(3)} (wants ${b.restHeight.toFixed(3)}), tipped ${deg(tiltOf(b))}° (wants ${deg(b.restTilt)}°)`);
-const shins = Math.min(lowest(b, 'shinL'), lowest(b, 'shinR')), fins = Math.min(lowest(b, 'forearmL'), lowest(b, 'forearmR'));
-ok(shins < 0.02 && fins < 0.03, `knees down (lowest shin ${shins.toFixed(3)}), fins down (lowest fin ${fins.toFixed(3)})`);
+const shins = Math.min(lowest(b, 'shinL'), lowest(b, 'shinR')), arms = Math.min(lowest(b, 'forearmL'), lowest(b, 'forearmR'));
+ok(shins < 0.02 && arms < 0.03, `knees down (lowest shin ${shins.toFixed(3)}), arms down (lowest arm ${arms.toFixed(3)})`);
 const head = b.parts.get('head').body.translation().y;
 ok(head > y, `head held up (${head.toFixed(3)} over belly ${y.toFixed(3)})`);
 
@@ -33,10 +33,10 @@ let worst = 0, diag = 0, n = 0;
 const x0 = b.parts.get('torso').body.translation().z;
 step(3, () => {
   worst = Math.max(worst, Math.abs(tiltOf(b) - b.restTilt));
-  // Diagonal pairs: the left thigh and right fin swing forward together.
+  // Diagonal pairs: the left thigh and right arm swing forward together.
   const j = (name: string) => b.joints.find((q: any) => q.def.name === name).target.x;
-  const legL = -j('thighL'), finR = -j('upperArmR');
-  if (b.gaitWeight > 0.5) { n++; if (Math.sign(legL - 1.3) === Math.sign(finR - 0.8)) diag++; }
+  const legL = -j('thighL'), armR = -j('upperArmR');
+  if (b.gaitWeight > 0.5) { n++; if (Math.sign(legL - 1.3) === Math.sign(armR - 0.8)) diag++; }
 });
 const v = (b.parts.get('torso').body.translation().z - x0) / 3;
 ok(v > 0.2, `crawls along at ${v.toFixed(2)} u/s`);

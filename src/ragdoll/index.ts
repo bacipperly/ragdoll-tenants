@@ -88,3 +88,4 @@ export class RagdollPhysics {
 export { LIFE_STAGES, lifeStage, dressForStage, type LifeStage } from './lifeStages';
 export { setBodyModel, bodyModel, loadBodyModel, prepareBodyModel, calibrate, type BodyModel, type BodyModelSettings } from './bodyModel';
 export { setProportionCalibration, proportionCalibration } from './proportions';
+export { setSculptedBody, sculptedBody, loadSculptedBody, parseSculptedBody, calibrateSculpt, DEFAULT_LOOK, LOOK_RANGES, type SculptedBody, type SculptLook } from './sculpt';

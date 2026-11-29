@@ -21,7 +21,7 @@ import { dressForStage, LIFE_STAGES } from './ragdoll/lifeStages';
 import { GESTURE_NAMES } from './ragdoll/gestures';
 import {
   applyTuning, codeDefault, currentTuning, feelOnly, getSavedTuning, getTunable, isTunable, onSavedTuningChanged,
-  setTunable, type Tuning,
+  renamedFins, setTunable, type Tuning,
 } from './ragdoll/tuning';
 
 /** One slider: which config value it edits (by path, as in tuning.json), and its range. */
@@ -60,8 +60,8 @@ function buildEntries(): Record<string, Entry[]> {
       { path: 'PROPORTIONS.bodyHeight', label: 'body height', min: 0.3, max: 1.8, step: 0.01 },
       { path: 'PROPORTIONS.legLength', label: 'leg length', min: 0.4, max: 2.5, step: 0.01 },
       { path: 'PROPORTIONS.legThickness', label: 'leg thickness', min: 0.5, max: 1.8, step: 0.01 },
-      { path: 'PROPORTIONS.finLength', label: 'fin length', min: 0.3, max: 1.8, step: 0.01 },
-      { path: 'PROPORTIONS.finWidth', label: 'fin width', min: 0.4, max: 2.2, step: 0.01 },
+      { path: 'PROPORTIONS.armLength', label: 'arm length', min: 0.3, max: 1.8, step: 0.01 },
+      { path: 'PROPORTIONS.armWidth', label: 'arm width', min: 0.4, max: 2.2, step: 0.01 },
     ],
     'Silhouette': [
       { path: 'PROPORTIONS.shoulderWidth', label: 'shoulder width', min: 0.5, max: 2, step: 0.01 },
@@ -124,12 +124,12 @@ function buildEntries(): Record<string, Entry[]> {
       { path: 'GOO.limpSag', label: 'out-cold sag', min: 0, max: 8, step: 0.1 },
       ...muscle('neck', 'neck'),
     ],
-    'Fins': [
+    'Arms': [
       { path: 'GAIT.armSwing', label: 'swing', min: 0, max: 1.5, step: 0.01 },
       { path: 'GAIT.armOut', label: 'splay out', min: -0.2, max: 1.2, step: 0.01 },
-      { path: 'GAIT.finCurl', label: 'elbow bend fwd', min: -0.25, max: 1.5, step: 0.01 },
-      { path: 'GAIT.finFollow', label: 'follow-through', min: 0, max: 1.5, step: 0.01 },
-      { path: 'GRAVITY_COMP.fins', label: 'gravity support', min: 0, max: 1, step: 0.01 },
+      { path: 'GAIT.armCurl', label: 'elbow bend fwd', min: -0.25, max: 1.5, step: 0.01 },
+      { path: 'GAIT.armFollow', label: 'follow-through', min: 0, max: 1.5, step: 0.01 },
+      { path: 'GRAVITY_COMP.arms', label: 'gravity support', min: 0, max: 1, step: 0.01 },
     ],
     'Walk': [
       { path: 'GAIT.hipSwing', label: 'stride', min: 0, max: 1.4, step: 0.01 },
@@ -148,7 +148,7 @@ function buildEntries(): Record<string, Entry[]> {
       { path: 'JUMP.airControl', label: 'air steering', min: 0, max: 1, step: 0.01 },
       { path: 'JUMP.tuck', label: 'knee tuck', min: 0, max: 2, step: 0.01 },
       { path: 'JUMP.kneesUp', label: 'legs forward', min: -0.5, max: 1.2, step: 0.01 },
-      { path: 'JUMP.finsUp', label: 'fins fling up', min: 0, max: 1.5, step: 0.01 },
+      { path: 'JUMP.armsUp', label: 'arms fling up', min: 0, max: 1.5, step: 0.01 },
     ],
     'Anger': [
       { path: 'EMOTION.shovesToAnger', label: 'shoves to anger', min: 1, max: 8, step: 1 },
@@ -391,7 +391,7 @@ export function createTuner(host: TunerHost): GUI {
   try {
     const old = JSON.parse(localStorage.getItem(OLD_STORAGE_KEY) ?? 'null') as Tuning | null;
     if (old && Object.keys(old).length) {
-      for (const [p, v] of Object.entries(old)) if (isTunable(p) && typeof v === 'number') setTunable(p, v);
+      for (const [saved, v] of Object.entries(old)) { const p = renamedFins(saved); if (isTunable(p) && typeof v === 'number') setTunable(p, v); }
       status.text = 'Restored unsaved tweaks from this browser: Save to keep them';
     }
   } catch { /* no storage */ }

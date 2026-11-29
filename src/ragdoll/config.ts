@@ -7,7 +7,7 @@
  *
  * Proportions follow the character drawing (source/IMG_5251.heic): a big round
  * head floating just above a small teardrop body that forks into two short pointed
- * legs, with long tapered fin arms from right by the neck.
+ * legs, with long tapered arm arms from right by the neck.
  */
 
 /**
@@ -40,7 +40,7 @@ export const BODY = {
   shinLen: 0.085,
   shinR: 0.03,
 
-  // Arms: long fins from right by the neck, in two segments so they can noodle.
+  // Arms: long arms from right by the neck, in two segments so they can noodle.
   shoulderX: 0.05,
   shoulderY: 0.44,
   upperArmLen: 0.16,
@@ -69,10 +69,10 @@ export const PROPORTIONS = {
   bodyHeight: 1,
   legLength: 1,
   legThickness: 1,
-  finLength: 1,
-  finWidth: 1,
+  armLength: 1,
+  armWidth: 1,
   // Silhouette: neutral dials that combine into broader or curvier builds.
-  shoulderWidth: 1, // broadens the upper body and sets the fins further apart
+  shoulderWidth: 1, // broadens the upper body and sets the arms further apart
   hipWidth: 1, // widens the lower body and sets the legs further apart
   waist: 0, // 0 = the drawn teardrop; higher pinches in the middle
   butt: 0.8, // 0 = smooth back; higher = two round, bouncy cheeks low on the back
@@ -111,14 +111,14 @@ export const SKIN = {
   leg: [
     [0, 0], [0.03, 0.022], [0.08, 0.036], [0.13, 0.044], [0.19, 0.04], [0.21, 0],
   ],
-  /** Fins: thin at the shoulder, widest a third of the way down, then a long taper to a point. */
+  /** Arms: thin at the shoulder, widest a third of the way down, then a long taper to a point. */
   arm: [
     [-0.33, 0], [-0.28, 0.014], [-0.18, 0.034], [-0.1, 0.042], [-0.03, 0.03], [0.015, 0.016], [0.025, 0],
   ],
-  /** Fins are flat: this squashes their cross-section front-to-back. */
+  /** Arms are flat: this squashes their cross-section front-to-back. */
   armThickness: 0.5,
-  /** Fins are blended into the body swung out this far (rad), roughly how they're held. */
-  finSplay: 0.9,
+  /** Arms are blended into the body swung out this far (rad), roughly how they're held. */
+  armSplay: 0.9,
   radialSegments: 14,
   /** Smoothing samples per profile segment. */
   samplesPerSegment: 4,
@@ -139,9 +139,9 @@ export const BUTT = {
  * Stiffness and damping are worked out per joint from the inertia of the whole limb
  * below it, so the same numbers mean the same feel everywhere.
  *
- * The noodle comes from here: a soft, underdamped spine and a bobbly neck. The fins
+ * The noodle comes from here: a soft, underdamped spine and a bobbly neck. The arms
  * swing and lag at a soft shoulder, but the elbow is firm and fully damped so the
- * lower fin follows through instead of whipping about (at elbow 9 / 0.22 it strayed
+ * lower arm follows through instead of whipping about (at elbow 9 / 0.22 it strayed
  * ~46° from its pose on average). Legs stay firmer so the walk still reads.
  */
 export const MUSCLES = {
@@ -158,7 +158,7 @@ export const MUSCLES = {
 /**
  * Gravity compensation while active: the share of each part's weight that is lifted off
  * it (and carried by the belly instead), so muscles move parts rather than hold them up.
- * Fins mostly, leaving a little weight so they still hang and sway.
+ * Arms mostly, leaving a little weight so they still hang and sway.
  */
 export const GRAVITY_COMP: Partial<Record<string, number>> = {
   chest: 1, head: 1,
@@ -166,11 +166,11 @@ export const GRAVITY_COMP: Partial<Record<string, number>> = {
   upperArmL: 0.85, upperArmR: 0.85, forearmL: 0.85, forearmR: 0.85,
 };
 
-/** Knee and fin-elbow limits, in radians of bend (0 = straight). */
+/** Knee and arm-elbow limits, in radians of bend (0 = straight). */
 export const LIMITS = {
   kneeBend: [0, 2.0] as const,
-  /** Fin elbows hinge forward, like a flipper; a little give backward. */
-  finBend: [-0.25, 1.8] as const,
+  /** Arm elbows hinge forward, like a flipper; a little give backward. */
+  armBend: [-0.25, 1.8] as const,
 };
 
 /** Hover: a downward raycast from the belly feeds a PID that holds it at standing height. */
@@ -190,7 +190,7 @@ export const UPRIGHT = {
   kp: 600,
   kd: 34,
   /**
-   * Belly inertia alone undersells the chest, head and fins on top; this fattens it.
+   * Belly inertia alone undersells the chest, head and arms on top; this fattens it.
    * The torque is implicit (it allows for the bare belly turning this much faster), so
    * it doesn't overshoot at a coarse step; kp and kd were tuned at a 90 Hz step.
    */
@@ -218,10 +218,10 @@ export const GAIT = {
   hipSwing: 0.7, // rad, at full walk speed
   kneeLift: 1.1, // rad of extra knee bend while a leg swings forward
   kneeBase: 0.08,
-  armSwing: 0.5, // rad of fin swing at the shoulder
-  armOut: 0.5, // rad the fins splay out from the body, as in the drawing
-  finCurl: 0.2, // rad the lower fin bends forward at rest, so the fin reads as one soft curve
-  finFollow: 0.4, // rad of extra forward bend as the fin swings forward (follow-through)
+  armSwing: 0.5, // rad of arm swing at the shoulder
+  armOut: 0.5, // rad the arms splay out from the body, as in the drawing
+  armCurl: 0.2, // rad the lower arm bends forward at rest, so the arm reads as one soft curve
+  armFollow: 0.4, // rad of extra forward bend as the arm swings forward (follow-through)
   bob: 0.025, // units of hover bob per step: dips as the legs split, rises as they pass
   stepRoll: 0.09, // rad the belly rocks side to side onto each stance leg (a waddle)
   stepTwist: 0.12, // rad the belly twists against the stride
@@ -237,8 +237,8 @@ export const KNOCKOUT = {
 
 /**
  * Crawling (babies): on all fours, the belly pitched forward, the chest arched up so the
- * head can look ahead, knees on the floor under the hips and fins reaching down in front.
- * The crawl moves diagonal pairs together (left fin with right knee), like a real baby.
+ * head can look ahead, knees on the floor under the hips and arms reaching down in front.
+ * The crawl moves diagonal pairs together (left arm with right knee), like a real baby.
  */
 export const CRAWL = {
   fromAge: 0.045, // crawls fully at or below this age…
@@ -248,18 +248,18 @@ export const CRAWL = {
   kneeBend: 1.45, // shins folded back along the floor
   hipSwing: 0.3, // thigh swing per step (rad)
   kneeLift: 0.3, // extra knee bend as a leg comes forward
-  finSwing: 0.35, // fin reach per step (rad)
-  finOut: 0.25, // fins splayed a little
+  armSwing: 0.35, // arm reach per step (rad)
+  armOut: 0.25, // arms splayed a little
   speed: 0.55, // × walking speed
 };
 
 /**
- * Getting up after a knockout or a tumble, with the fins: on its side it rolls onto its
- * front first; face down it does a push-up (fins planted under the chest, knees tucked);
- * face up it sits up, pushing off behind with its fins. Then it stands.
+ * Getting up after a knockout or a tumble, with the arms: on its side it rolls onto its
+ * front first; face down it does a push-up (arms planted under the chest, knees tucked);
+ * face up it sits up, pushing off behind with its arms. Then it stands.
  */
 export const GETUP = {
-  startTilt: 0.7, // lying further over than this (rad) when it comes round: get up with the fins
+  startTilt: 0.7, // lying further over than this (rad) when it comes round: get up with the arms
   pushSeconds: 1.2, // the push from lying to standing (× the tenant's recovery)
   rollSeconds: 0.7, // longest it spends rolling from its side onto its front
   effort: 0.55, // muscle strength while getting up, before the knockout has fully worn off
@@ -332,7 +332,7 @@ export const EMOTION = {
   /** Angry, it flushes toward this colour by this much, so it reads at game distance. */
   flushColor: '#ff2a1f',
   flushAmount: 0.7,
-  // The angry body language (hunch, puffed fins, trembling) is the "angry" reaction word in mood.ts.
+  // The angry body language (hunch, puffed arms, trembling) is the "angry" reaction word in mood.ts.
 }; // not `as const`: the sandbox tuning panel edits these live
 
 /** Jumping: a quick crouch, a launch, a tucked, flailing hang in the air, and a squashy landing. */
@@ -346,8 +346,8 @@ export const JUMP = {
   airControl: 0.35,
   tuck: 0.9, // extra knee bend in the air, rad
   kneesUp: 0.35, // hips swing the legs forward in the air, rad
-  finsUp: 0.7, // fins fling up and out in the air, rad
-  kneesIn: 0.25, // the knees tuck in toward the middle in the air (cannonball), clear of the fins, rad
+  armsUp: 0.7, // arms fling up and out in the air, rad
+  kneesIn: 0.25, // the knees tuck in toward the middle in the air (cannonball), clear of the arms, rad
 }; // not `as const`: the sandbox tuning panel edits these live
 
 /**

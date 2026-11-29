@@ -47,8 +47,8 @@ function traitProportions(P: Proportions, T: Traits): Proportions {
     bodyHeight: P.bodyHeight * t.bodyHeight * s,
     legLength: P.legLength * t.legLength * s,
     legThickness: P.legThickness * t.legThickness * s,
-    finLength: P.finLength * t.finLength * s,
-    finWidth: P.finWidth * t.finWidth * s,
+    armLength: P.armLength * t.armLength * s,
+    armWidth: P.armWidth * t.armWidth * s,
     shoulderWidth: P.shoulderWidth * t.shoulderWidth,
     hipWidth: P.hipWidth * t.hipWidth,
     eyeSize: P.eyeSize * t.eyeSize,
@@ -107,8 +107,8 @@ export interface BodyDims {
   neckY: number; headY: number; headR: number; headColliderR: number;
   /** Uniform scale of the head (for the face, and to keep a big head light). */
   headScale: number;
-  /** Fin width multiplier (to keep wide fins light). */
-  finWidthScale: number;
+  /** Arm width multiplier (to keep wide arms light). */
+  armWidthScale: number;
   shoulderX: number; shoulderY: number;
   upperArmLen: number; upperArmR: number; forearmLen: number; forearmR: number;
   /** Belly centre height when standing, for the hover. */
@@ -134,7 +134,7 @@ export function bodyDims(base: Proportions = PROPORTIONS, traits: Traits = TRAIT
   const P = effectiveProportions(base, traits);
   const B = BODY;
   const bh = P.bodyHeight, bw = P.bodyWidth, hs = P.headSize;
-  const lt = P.legThickness, fl = P.finLength, fw = P.finWidth;
+  const lt = P.legThickness, fl = P.armLength, fw = P.armWidth;
   const crawl = traitEffects(traits).crawl;
   // A crawling baby kneels: its knee goes halfway up the leg, so the thigh is long enough
   // to kneel on and the shin folds back flat (a high knee leaves a stub of a thigh, and
@@ -172,20 +172,20 @@ export function bodyDims(base: Proportions = PROPORTIONS, traits: Traits = TRAIT
   const shoulderY = spineY + (B.shoulderY - B.spineY) * bh;
   const headR = B.headR * hs;
   const headY = neckY + (B.headY - B.headR - B.neckY) * P.headFloat + headR;
-  // On all fours the fins reach straight down from the shoulders to the floor. With the
-  // belly held clear (a plump baby), the shoulders ride higher than short fins reach, so
+  // On all fours the arms reach straight down from the shoulders to the floor. With the
+  // belly held clear (a plump baby), the shoulders ride higher than short arms reach, so
   // they grow, like the legs, to plant on the floor.
-  let finScale = 1;
+  let armScale = 1;
   if (crawl > 0) {
     const kneelH = thighLen0 * legScale + B.shinR * lt + (bellyY - hipY) * cos;
     const shoulderH = Math.max(kneelH, clear) + (spineY - bellyY) * cos + (shoulderY - spineY) * Math.cos(CRAWL.pitch - CRAWL.chestArch);
     const need = (shoulderH - B.forearmR * fw) / ((B.upperArmLen + B.forearmLen) * fl);
-    finScale = Math.max(1, THREE.MathUtils.lerp(1, need, crawl));
+    armScale = Math.max(1, THREE.MathUtils.lerp(1, need, crawl));
   }
 
   const r4 = (n: number) => Math.round(n * 1e4) / 1e4;
   const dims: Omit<BodyDims, 'key'> = {
-    // Wider hips set the legs further apart; wider shoulders the fins.
+    // Wider hips set the legs further apart; wider shoulders the arms.
     hipY, hipX: (B.hipX + (P.hipWidth - 1) * 0.03) * bw,
     // The knee: as drawn, or moved up or down the leg (a shorter thigh and a longer
     // shin, or the other way round; the hip and the feet stay put).
@@ -195,8 +195,8 @@ export function bodyDims(base: Proportions = PROPORTIONS, traits: Traits = TRAIT
     spineY, chestR: B.chestR * bw * (1 + 0.5 * (P.shoulderWidth - 1)), chestLen: B.chestLen * bh,
     neckY, headY, headR, headColliderR: B.headColliderR * hs, headScale: hs,
     shoulderX: (B.shoulderX + (P.shoulderWidth - 1) * 0.04) * bw, shoulderY,
-    upperArmLen: B.upperArmLen * fl * finScale, upperArmR: B.upperArmR * fw,
-    forearmLen: B.forearmLen * fl * finScale, forearmR: B.forearmR * fw, finWidthScale: fw,
+    upperArmLen: B.upperArmLen * fl * armScale, upperArmR: B.upperArmR * fw,
+    forearmLen: B.forearmLen * fl * armScale, forearmR: B.forearmR * fw, armWidthScale: fw,
     hoverHeight: bellyY + 0.004,
     rayLength: bellyY + 0.25,
     height: headY + headR,
@@ -204,7 +204,7 @@ export function bodyDims(base: Proportions = PROPORTIONS, traits: Traits = TRAIT
       // Body profile heights follow the belly/chest stack; radii the body width and silhouette.
       body: shapeBody(P, bh, bw, bellyBottom, bellyBottom0),
       leg: SKIN.leg.map(([h, r]) => [h * ll * legScale, r * lt] as const),
-      arm: SKIN.arm.map(([h, r]) => [h * fl * finScale, r * fw] as const),
+      arm: SKIN.arm.map(([h, r]) => [h * fl * armScale, r * fw] as const),
     },
     // Bigger butts are bigger balls set further back: they bulge out round and full.
     cheeks: P.butt > 0.01 ? {

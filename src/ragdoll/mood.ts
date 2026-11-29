@@ -2,11 +2,11 @@
  * Body language as an alphabet.
  *
  * LETTERS are single dials that each bend one part of the pose or face: how slumped
- * the spine is, where the head points, what the fins do, how bouncy the walk is, how
+ * the spine is, where the head points, what the arms do, how bouncy the walk is, how
  * open the eyes are... Each has a neutral value (the plain, happy character as drawn).
  *
  * WORDS (moods) are spellings: a few letters set away from neutral. "Proud" is chest
- * out, chin up, fins back, a strut and a smug smile. Words blend: switching mood
+ * out, chin up, arms back, a strut and a smug smile. Words blend: switching mood
  * crossfades, and quick reactions (anger at being shoved, surprise, the jump's game
  * face) are words too, laid over the mood while they last.
  *
@@ -22,16 +22,16 @@ export const POSTURE_LETTERS = [
   'headPitch', // −1 head hanging ↔ +1 chin up
   'headTilt', // −1 ↔ +1 head cocked to one side or the other
   'headTurn', // −1 ↔ +1 head turned away to one side or the other
-  'finsLift', // −1 drooping ↔ +1 raised up high
-  'finsSpread', // −1 tucked in ↔ +1 flared out
-  'finsBack', // −1 held forward ↔ +1 pulled back
-  'elbowBend', // −1 straight ↔ +1 fins bent forward at the elbow
+  'armsLift', // −1 drooping ↔ +1 raised up high
+  'armsSpread', // −1 tucked in ↔ +1 flared out
+  'armsBack', // −1 held forward ↔ +1 pulled back
+  'elbowBend', // −1 straight ↔ +1 arms bent forward at the elbow
   'energy', // −1 sluggish ↔ +1 bouncy: tempo, bob, walk speed, an idle bounce
   'stride', // −1 shuffle ↔ +1 strut: how big the steps are
   'tension', // −1 loose and floppy ↔ +1 tight and stiff (muscle speed)
   'sway', // 0..1 slow side-to-side rocking
   'tremble', // 0..1 fast shaking
-  'fidget', // 0..1 restless little head and fin motions, darting eyes
+  'fidget', // 0..1 restless little head and arm motions, darting eyes
 ] as const;
 
 /** Face letters. */
@@ -86,41 +86,41 @@ export const LETTER_RANGE: Record<Letter, [number, number]> = Object.fromEntries
 export const MOODS = {
   calm: {},
   proud: {
-    spine: 1, headPitch: 0.7, finsBack: 0.7, finsSpread: 0.3, elbowBend: 0.2, lean: -0.15,
+    spine: 1, headPitch: 0.7, armsBack: 0.7, armsSpread: 0.3, elbowBend: 0.2, lean: -0.15,
     energy: 0.3, stride: 1, tension: 0.3,
     smile: 0.7, eyeOpen: -0.4, browShow: 0.5, browHeight: 0.5,
   },
   sulking: {
-    spine: -0.8, headPitch: -0.8, headTurn: 0.5, finsLift: -1, finsSpread: -0.4, lean: 0.15,
+    spine: -0.8, headPitch: -0.8, headTurn: 0.5, armsLift: -1, armsSpread: -0.4, lean: 0.15,
     energy: -0.7, stride: -1, tension: -0.4, fidget: 0.2,
     smile: -0.7, eyeOpen: -0.4, browShow: 0.7, browHeight: -0.3, browAngle: 0.5, gazeX: 0.6, gazeY: -0.6,
   },
   shy: {
-    spine: -0.4, headPitch: -0.5, headTilt: 0.6, headTurn: 0.35, finsSpread: -1, finsBack: -0.7, elbowBend: 0.8,
+    spine: -0.4, headPitch: -0.5, headTilt: 0.6, headTurn: 0.35, armsSpread: -1, armsBack: -0.7, elbowBend: 0.8,
     energy: -0.3, stride: -0.6, tension: 0.2, fidget: 0.5,
     smile: 0.45, gazeX: 0.7, gazeY: -0.5, blush: 1,
   },
   excited: {
-    spine: 0.5, headPitch: 0.4, finsLift: 1, finsSpread: 0.4, elbowBend: 0.3,
+    spine: 0.5, headPitch: 0.4, armsLift: 1, armsSpread: 0.4, elbowBend: 0.3,
     energy: 1, stride: 0.6, tension: 0.3, fidget: 0.4,
     smile: 1, mouthOpen: 0.55, eyeOpen: 0.6, browShow: 0.5, browHeight: 0.8,
   },
   tired: {
-    spine: -0.6, headPitch: -0.6, finsLift: -0.7, energy: -1, stride: -0.8, tension: -0.8, sway: 0.6,
+    spine: -0.6, headPitch: -0.6, armsLift: -0.7, energy: -1, stride: -0.8, tension: -0.8, sway: 0.6,
     smile: 0, mouthOpen: 0.2, eyeOpen: -0.65, gazeY: -0.4,
   },
   nervous: {
-    spine: -0.3, finsSpread: -0.6, finsBack: -0.4, elbowBend: 0.6,
+    spine: -0.3, armsSpread: -0.6, armsBack: -0.4, elbowBend: 0.6,
     energy: 0.3, stride: -0.4, tension: 1, tremble: 0.35, fidget: 1,
     smile: -0.15, eyeOpen: 0.5, browShow: 0.8, browHeight: 0.4, browAngle: -0.7,
   },
   sad: {
-    spine: -0.7, headPitch: -0.7, finsLift: -0.8, finsSpread: -0.3,
+    spine: -0.7, headPitch: -0.7, armsLift: -0.8, armsSpread: -0.3,
     energy: -0.7, stride: -0.7, tension: -0.4,
     smile: -0.8, eyeOpen: -0.2, browShow: 0.9, browAngle: -1, gazeY: -0.5,
   },
   curious: {
-    lean: 0.35, headTilt: 0.8, headPitch: 0.15, finsBack: -0.2, elbowBend: 0.3, energy: 0.2, stride: -0.2,
+    lean: 0.35, headTilt: 0.8, headPitch: 0.15, armsBack: -0.2, elbowBend: 0.3, energy: 0.2, stride: -0.2,
     smile: 0.3, mouthOpen: 0.2, eyeOpen: 0.45, browShow: 0.5, browHeight: 0.5,
   },
   /** Yours to spell: edit its letters in the tuning panel (they're saved with the rest). */
@@ -134,17 +134,17 @@ export const MOOD_NAMES = Object.keys(MOODS) as MoodName[];
 export const REACTIONS = {
   /** Shoved one time too many. */
   angry: {
-    spine: -0.5, lean: 0.25, finsBack: 0.5, finsSpread: 0.9, tension: 0.8, tremble: 1, stride: 0.4, energy: 0.2,
+    spine: -0.5, lean: 0.25, armsBack: 0.5, armsSpread: 0.9, tension: 0.8, tremble: 1, stride: 0.4, energy: 0.2,
     smile: -1, eyeOpen: -0.45, browShow: 1, browHeight: -0.6, browAngle: 1,
   },
   /** Just got shoved. */
   surprised: {
-    spine: 0.4, finsLift: 0.35, finsSpread: 0.4, energy: 0.3,
+    spine: 0.4, armsLift: 0.35, armsSpread: 0.4, energy: 0.3,
     smile: 0, mouthOpen: 1, eyeOpen: 1, browShow: 1, browHeight: 1, browAngle: -0.4,
   },
-  /** On the edge of a drop: windmilling fins, wide eyes, mouth open. */
+  /** On the edge of a drop: windmilling arms, wide eyes, mouth open. */
   teetering: {
-    finsLift: 0.9, finsSpread: 1, finsBack: -0.3, tremble: 0.7, tension: 0.5,
+    armsLift: 0.9, armsSpread: 1, armsBack: -0.3, tremble: 0.7, tension: 0.5,
     smile: -0.2, mouthOpen: 0.7, eyeOpen: 1, browShow: 1, browHeight: 1, browAngle: -0.6,
   },
   /**

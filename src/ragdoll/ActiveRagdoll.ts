@@ -4,6 +4,7 @@ import { BODY, BUTT, CARRY, CLUMSY, CRAWL, EMOTION, GAIT, GETUP, GRAVITY_COMP, H
 import { GooHead, type GooContact } from './goo';
 import { Face, acquireSkin, releaseSkin } from './skin';
 import { bodyModel, type Capsule } from './bodyModel';
+import { sculptedBody } from './sculpt';
 import { bodyDims, type BodyDims } from './proportions';
 import { EXPRESSION_NAMES, MoodBlender, MOOD_NAMES, type ExpressionName, type MoodName, type ReactionName } from './mood';
 import type { AccentSubject, Activity } from './accents';
@@ -29,7 +30,7 @@ const UPRIGHT_TUNED_DT = 1 / 90;
  *                       | neck          ball joint: bobbly
  *     upperArm ----- chest ----- upperArm      shoulders: very loose ball joints
  *        | elbow       | spine    elbow |      spine: soft ball joint, the body bends
- *     forearm        torso (belly)     forearm  elbows: hinges that bend the fin forward
+ *     forearm        torso (belly)     forearm  elbows: hinges that bend the arm forward
  *                hip  / \  hip                  hips: ball joints
  *               thigh     thigh
  *           knee  |         |  knee              knees: hinges with limits
@@ -125,8 +126,8 @@ function buildParts(B: BodyDims): PartDef[] {
   // Capsules span a joint-to-joint length exactly: halfHeight = len/2 − radius.
   const span = (len: number, r: number) => Math.max(0.001, len / 2 - r);
   const d = BODY.density;
-  // Wider fins keep the drawn fins' weight too (they'd otherwise drag the body about).
-  const finDensity = d / Math.max(1, B.finWidthScale) ** 2;
+  // Wider arms keep the drawn arms' weight too (they'd otherwise drag the body about).
+  const armDensity = d / Math.max(1, B.armWidthScale) ** 2;
 
   const parts: PartDef[] = [
     { name: 'torso', center: v(0, B.bellyY, 0), halfHeight: span(B.bellyLen, B.bellyR), radius: B.bellyR, density: BODY.bellyDensity },
@@ -149,16 +150,16 @@ function buildParts(B: BodyDims): PartDef[] {
     parts.push(
       {
         name: `upperArm${side}`, center: v(sx * B.shoulderX, B.shoulderY - B.upperArmLen / 2, 0),
-        halfHeight: span(B.upperArmLen, B.upperArmR), radius: B.upperArmR, density: finDensity,
+        halfHeight: span(B.upperArmLen, B.upperArmR), radius: B.upperArmR, density: armDensity,
         parent: 'chest', jointAt: v(sx * B.shoulderX, B.shoulderY, 0), jointType: 'ball', gains: MUSCLES.shoulder,
       },
       {
-        // A hinge across the fin's flat face, so it bends forward like a flipper rather
+        // A hinge across the arm's flat face, so it bends forward like a flipper rather
         // than edgewise. Forward (tip toward +z) is a negative rotation about +x.
         name: `forearm${side}`, center: v(sx * B.shoulderX, elbowY - B.forearmLen / 2, 0),
-        halfHeight: span(B.forearmLen, B.forearmR), radius: B.forearmR, density: finDensity,
+        halfHeight: span(B.forearmLen, B.forearmR), radius: B.forearmR, density: armDensity,
         parent: `upperArm${side}`, jointAt: v(sx * B.shoulderX, elbowY, 0), jointType: 'hinge', gains: MUSCLES.elbow,
-        hingeLimits: [-LIMITS.finBend[1], -LIMITS.finBend[0]],
+        hingeLimits: [-LIMITS.armBend[1], -LIMITS.armBend[0]],
       },
       {
         name: `thigh${side}`, center: v(sx * B.hipX, B.hipY - B.thighLen / 2, 0),
@@ -417,14 +418,14 @@ export class ActiveRagdoll implements AccentSubject {
   private jumpSpeed = 0;
   /** Seconds since take-off. */
   private airTime = 0;
-  /** Eased 0..1: how much of the airborne pose (tucked legs, flung-up fins) to show. */
+  /** Eased 0..1: how much of the airborne pose (tucked legs, flung-up arms) to show. */
   private air = 0;
 
   // ---- Carrying ----
   /** Holding something overhead (wanted, and eased 0..1 for the pose). */
   private holdWanted = false;
   private heldBody: RAPIER.RigidBody | null = null;
-  /** In front, hugged in the fins (things), or hoisted overhead (someone else). */
+  /** In front, hugged in the arms (things), or hoisted overhead (someone else). */
   private holdStyle: 'front' | 'overhead' = 'front';
   private hold = 0;
   /** Being carried by someone else: weightless, kicking, startled. */
@@ -440,16 +441,16 @@ export class ActiveRagdoll implements AccentSubject {
   private readonly torque = { x: 0, y: 0, z: 0 };
   private readonly qTarget = new THREE.Quaternion();
   private readonly qLean = new THREE.Quaternion();
-  /** Getting up with the fins (see GETUP): rolling onto its front, pushing up, or neither. */
+  /** Getting up with the arms (see GETUP): rolling onto its front, pushing up, or neither. */
   private getUp: 'none' | 'roll' | 'push' = 'none';
   private getUpTime = 0;
   /** 0 lying → 1 standing: how far up the push has brought the balance target. */
   private getUpProgress = 0;
-  /** +1 face down (fins push in front), −1 face up (sits up, fins push behind). */
+  /** +1 face down (arms push in front), −1 face up (sits up, arms push behind). */
   private getUpSide = 1;
   /** How far over it was lying when the push began (rad). */
   private getUpLie = 0;
-  /** How far over it is now, along the way it faces (rad, + toward the front): where the fins aim. */
+  /** How far over it is now, along the way it faces (rad, + toward the front): where the arms aim. */
   private getUpPitch = 0;
   private readonly qLie = new THREE.Quaternion();
   /**
@@ -467,6 +468,9 @@ export class ActiveRagdoll implements AccentSubject {
   /** Glasses, bow, backpack, cane… (see accessories.ts). */
   private accessories: Accessories | null = null;
   /** How far its knees bend, × (1: fully; an imported body model may bend less). Read live. */
+  /** How far the arms hang out at rest, and the lower arm's bend: a sculpted body's own, else the drawing's. */
+  private get armOutRest(): number { return sculptedBody()?.look.armOut ?? GAIT.armOut; }
+  private get armCurlRest(): number { return sculptedBody()?.look.armCurl ?? GAIT.armCurl; }
   private get kneeBend(): number { return this.skinModel ? bodyModel()?.kneeBend ?? 1 : 1; }
   /** How far it's down on all fours, 0..1 (babies crawl; see CRAWL). */
   private crawl = 0;
@@ -506,7 +510,7 @@ export class ActiveRagdoll implements AccentSubject {
       // Soft vinyl: satin rather than chalky, with a faint warm glow in the shadows standing in
       // for subsurface scattering (see warmGlow).
       color: this.recipe.color, roughness: 0.5, metalness: 0,
-      // Both sides: where skinning folds the skin over itself (a fin pressed to the chest)
+      // Both sides: where skinning folds the skin over itself (an arm pressed to the chest)
       // the fold shows skin, not a hole.
       side: THREE.DoubleSide,
       shadowSide: THREE.BackSide, // only the inside casts shadows, so the skin doesn't shadow itself in stripes
@@ -938,7 +942,7 @@ export class ActiveRagdoll implements AccentSubject {
   faceQuaternion(out: THREE.Quaternion): THREE.Quaternion { return this.face.root.getWorldQuaternion(out); }
 
   /**
-   * Holding something overhead: fins up, a little lean back. The caller attaches the
+   * Holding something overhead: arms up, a little lean back. The caller attaches the
    * held thing (see `holdPoint` and `chestBody`); this only does the pose.
    */
   /**
@@ -962,7 +966,7 @@ export class ActiveRagdoll implements AccentSubject {
 
   /**
    * Being carried by someone else: it floats weightless on whatever joint holds it (so it
-   * doesn't drag its carrier down), kicks its legs and flails its fins, and looks
+   * doesn't drag its carrier down), kicks its legs and flails its arms, and looks
    * startled. Balance, hover and walking are off. Let go of it with `setCarried(false)`;
    * to throw it, knock it out first (it goes limp in the air and gets up after landing).
    */
@@ -998,7 +1002,7 @@ export class ActiveRagdoll implements AccentSubject {
       const aboveHead = d.headY + d.headR - (d.spineY + d.chestLen / 2);
       return { x: 0, y: aboveHead + 0.04 + extra, z: 0.02 };
     }
-    // In front of the chest, a little low, between the fins: just clear of the body.
+    // In front of the chest, a little low, between the arms: just clear of the body.
     return { x: 0, y: -0.02, z: d.chestR + 0.03 + extra };
   }
 
@@ -1171,7 +1175,7 @@ export class ActiveRagdoll implements AccentSubject {
     } else if (strength > 0 || this.getUp !== 'none') {
       this.updateGetUp(dt);
       // Getting up, it puts in effort before the knockout has fully worn off; the hover
-      // only takes its weight as the push nears standing (the fins do the lifting).
+      // only takes its weight as the push nears standing (the arms do the lifting).
       const effort = this.getUp !== 'none' ? Math.max(strength, GETUP.effort) : strength;
       const lift = this.getUp === 'roll' ? 0
         : this.getUp === 'push' ? effort * THREE.MathUtils.smoothstep(this.getUpProgress, 0.35, 0.9) : strength;
@@ -1629,7 +1633,7 @@ export class ActiveRagdoll implements AccentSubject {
     this.accessories?.dispose();
     this.hair?.dispose();
     disposeMesh(this.hood);
-    releaseSkin(this.dims, this.skinModel);
+    releaseSkin(this.dims, this.skinModel, this.skin.geometry);
     this.group.removeFromParent();
   }
 
@@ -1641,7 +1645,7 @@ export class ActiveRagdoll implements AccentSubject {
 
   /**
    * Inertia, about the joint, of the part on that joint plus everything attached beyond
-   * it (e.g. thigh + shin for a hip, chest + head + fins for the spine), measured in the
+   * it (e.g. thigh + shin for a hip, chest + head + arms for the spine), measured in the
    * rest pose. Point-mass parallel axis term plus each body's own average inertia:
    * rough, but it puts every muscle on the same footing so `frequency` means the same
    * thing at the hip and the elbow.
@@ -1892,11 +1896,11 @@ export class ActiveRagdoll implements AccentSubject {
     const armSwingAmp = GAIT.armSwing * Math.max(0.2, 1 + 0.4 * P.energy);
     const shake = (rate: number) => P.tremble * Math.sin(this.time * rate);
     const X = this.gestures.extras;
-    // Being carried: legs kick and fins flail. Holding something: fins up overhead.
+    // Being carried: legs kick and arms flail. Holding something: arms up overhead.
     const kick = this.carried ? 1 : 0;
     const flail = (rate: number, phase: number) => kick * Math.sin(this.time * rate + phase);
     const hold = this.hold;
-    // Front: fins swing forward and wrap in round it. Overhead: fins up in a V, straight.
+    // Front: arms swing forward and wrap in round it. Overhead: arms up in a V, straight.
     const hugging = this.holdStyle === 'front' ? hold : 0;
     const hoisting = this.holdStyle === 'overhead' ? hold : 0;
     // Rates of change of s and c, for the motors' velocity targets.
@@ -1967,7 +1971,7 @@ export class ActiveRagdoll implements AccentSubject {
             // A bow tips the belly forward; the legs swing forward as much so the feet stay put.
             -legSwing * (1 - this.air) - JUMP.kneesUp * this.air - 0.3 * this.bend() - (left ? X.legLiftL : X.legLiftR) - X.bow
               - 0.7 * flail(11, left ? 0 : Math.PI),
-            0, side * (0.04 - JUMP.kneesIn * this.air), // in the air, knees tuck in clear of the fins
+            0, side * (0.04 - JUMP.kneesIn * this.air), // in the air, knees tuck in clear of the arms
           );
           j.targetVel.x = -(left ? ds : -ds) * hipSwing * w;
           break;
@@ -1986,18 +1990,18 @@ export class ActiveRagdoll implements AccentSubject {
           break;
         case 'upperArmL':
         case 'upperArmR': {
-          // Fins swing opposite to the leg on the same side, splayed out as in the drawing.
-          // No swinging while holding something: the fins are busy.
+          // Arms swing opposite to the leg on the same side, splayed out as in the drawing.
+          // No swinging while holding something: the arms are busy.
           const armSwing = -(left ? s : -s) * armSwingAmp * w * (1 - hold);
-          // Fin letters: pulled back or held forward; flared or tucked; raised high or
+          // Arm letters: pulled back or held forward; flared or tucked; raised high or
           // drooping (a droop also pulls them in). Plus fidgety twitches and trembling.
-          const lift = 0.9 * Math.max(0, P.finsLift) + 0.35 * Math.min(0, P.finsLift);
+          const lift = 0.9 * Math.max(0, P.armsLift) + 0.35 * Math.min(0, P.armsLift);
           j.target.set(
-            -armSwing + 0.7 * P.finsBack + 0.25 * P.fidget * this.noise(left ? 3 : 4) - (left ? X.finFwdL : X.finFwdR)
+            -armSwing + 0.7 * P.armsBack + 0.25 * P.fidget * this.noise(left ? 3 : 4) - (left ? X.armFwdL : X.armFwdR)
               - 0.15 * hoisting - 1.25 * hugging,
             0,
-            side * (GAIT.armOut + 0.03 * breathe * (1 - w) + 0.35 * P.finsSpread + lift
-              + JUMP.finsUp * this.finsOut() + 0.05 * shake(41) + (left ? X.finRaiseL : X.finRaiseR)
+            side * (this.armOutRest + 0.03 * breathe * (1 - w) + 0.35 * P.armsSpread + lift
+              + JUMP.armsUp * this.armsOut() + 0.05 * shake(41) + (left ? X.armRaiseL : X.armRaiseR)
               + 1.75 * hoisting - 0.25 * hugging + kick * 0.7 + 0.5 * flail(9, left ? 0 : 1.7)),
           );
           j.targetVel.x = (left ? ds : -ds) * armSwingAmp * w * (1 - hold);
@@ -2005,13 +2009,13 @@ export class ActiveRagdoll implements AccentSubject {
         }
         case 'forearmL':
         case 'forearmR': {
-          // The lower fin bends forward a little (one soft curve), and more as the fin
+          // The lower arm bends forward a little (one soft curve), and more as the arm
           // swings forward, like a flipper following through.
           const swingingForward = Math.max(0, -(left ? s : -s)) * w;
           // Elbow letter: bent forward (the hinge stops it bending far backward).
-          // Hoisting straightens the fins into a clear V above the shoulders.
-          // In the air the fins straighten as they fling out (and stay clear of the tucked knees).
-          j.target.set(-((GAIT.finCurl * (1 - 0.8 * this.air) + GAIT.finFollow * swingingForward + 0.9 * P.elbowBend + (left ? X.elbowL : X.elbowR)) * (1 - hoisting) + 0.9 * hugging), 0, 0);
+          // Hoisting straightens the arms into a clear V above the shoulders.
+          // In the air the arms straighten as they fling out (and stay clear of the tucked knees).
+          j.target.set(-((this.armCurlRest * (1 - 0.8 * this.air) + GAIT.armFollow * swingingForward + 0.9 * P.elbowBend + (left ? X.elbowL : X.elbowR)) * (1 - hoisting) + 0.9 * hugging), 0, 0);
           break;
         }
       }
@@ -2022,8 +2026,8 @@ export class ActiveRagdoll implements AccentSubject {
 
   /**
    * On all fours, blended over the usual pose by how far it's crawling: the chest arched
-   * up, knees under the hips with the shins along the floor, fins reaching down to the
-   * floor in front. Crawling, diagonal pairs move together: each fin swings forward with
+   * up, knees under the hips with the shins along the floor, arms reaching down to the
+   * floor in front. Crawling, diagonal pairs move together: each arm swings forward with
    * the opposite knee (the walk's arm swing already pairs them that way).
    */
   private crawlPose(j: Joint, name: string, side: number, s: number, c: number, w: number): void {
@@ -2049,13 +2053,13 @@ export class ActiveRagdoll implements AccentSubject {
       case 'upperArmL':
       case 'upperArmR':
         // Straight down in the world (the chest is tipped by pitch − arch), then the swing.
-        j.target.x = lerp(j.target.x, -(C.pitch - C.chestArch) - 0.1 + fwd * C.finSwing * w, k);
-        j.target.z = lerp(j.target.z, side * C.finOut, k);
-        j.targetVel.x = lerp(j.targetVel.x, dfwd * C.finSwing * w, k);
+        j.target.x = lerp(j.target.x, -(C.pitch - C.chestArch) - 0.1 + fwd * C.armSwing * w, k);
+        j.target.z = lerp(j.target.z, side * C.armOut, k);
+        j.targetVel.x = lerp(j.targetVel.x, dfwd * C.armSwing * w, k);
         break;
       case 'forearmL':
       case 'forearmR':
-        // A fin coming forward curls up off the floor; planted, it's nearly straight.
+        // An arm coming forward curls up off the floor; planted, it's nearly straight.
         j.target.x = lerp(j.target.x, -0.1 - 0.45 * w * Math.max(0, -(left ? c : -c)), k);
         break;
     }
@@ -2069,7 +2073,7 @@ export class ActiveRagdoll implements AccentSubject {
     this.fwdAxis.set(0, 0, 1).applyQuaternion(this.tmpQ);
   }
 
-  /** Coming round: if it's lying down, get up with the fins (on its side, roll over first). */
+  /** Coming round: if it's lying down, get up with the arms (on its side, roll over first). */
   private startGetUp(): void {
     this.readAxes();
     if (this.carried || Math.acos(THREE.MathUtils.clamp(this.upAxis.y, -1, 1)) < GETUP.startTilt) return;
@@ -2112,7 +2116,7 @@ export class ActiveRagdoll implements AccentSubject {
   }
 
   /**
-   * The getting-up pose, blended over the usual one by `w`: fins reach for the floor
+   * The getting-up pose, blended over the usual one by `w`: arms reach for the floor
    * (straight down in the world, a little ahead of the shoulders, so they plant and push),
    * knees tucked under to stand on.
    */
@@ -2123,7 +2127,7 @@ export class ActiveRagdoll implements AccentSubject {
       case 'upperArmR': {
         const reach = THREE.MathUtils.clamp(this.getUpPitch + 0.3 * this.getUpSide, -2, 2.4);
         j.target.x = lerp(j.target.x, -reach, w);
-        j.target.z = lerp(j.target.z, side * (GAIT.armOut + 0.3), w);
+        j.target.z = lerp(j.target.z, side * (this.armOutRest + 0.3), w);
         break;
       }
       case 'forearmL':
@@ -2145,11 +2149,11 @@ export class ActiveRagdoll implements AccentSubject {
   }
 
   /**
-   * How far the fins are flung up and out for a jump, 0..1: they start on the way down
+   * How far the arms are flung up and out for a jump, 0..1: they start on the way down
    * into the take-off crouch (an anticipating swing), so they're already clear of the
    * knees when the body launches and the legs tuck, and are fully out in the air.
    */
-  private finsOut(): number {
+  private armsOut(): number {
     const crouch = this.jumpPhase === 'crouch' ? 1 - this.crouchTimer / JUMP.crouchSeconds : 0;
     return Math.max(this.air, 0.7 * crouch);
   }
@@ -2170,7 +2174,7 @@ export class ActiveRagdoll implements AccentSubject {
       // Traits: a baby's neck is extra wobbly, a senior's joints stiffer and slower.
       const neck = j.def.name === 'head';
       // Holding something braces the shoulders: firmer and calmer, so the pose holds
-      // while walking instead of the fins sagging and flapping.
+      // while walking instead of the arms sagging and flapping.
       const brace = j.def.jointType === 'ball' && j.def.name.startsWith('upperArm') ? this.hold : 0;
       const freq = g.frequency * tension * (neck ? this.traits.neckSpeed : this.traits.muscleSpeed) * (1 + 0.8 * brace);
       const ratio = g.dampingRatio * (neck ? this.traits.neckDamping : this.traits.muscleDamping) * (1 + 0.8 * brace);

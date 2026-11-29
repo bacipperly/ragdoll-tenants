@@ -1,4 +1,4 @@
-// How floppy are the fins? Measures how far the shoulder and elbow stray from their
+// How floppy are the arms? Measures how far the shoulder and elbow stray from their
 // pose targets (overshoot / wobble) while walking, stopping and after a turn.
 import * as THREE from 'three';
 import { RagdollPhysics, RAPIER } from '../src/ragdoll';

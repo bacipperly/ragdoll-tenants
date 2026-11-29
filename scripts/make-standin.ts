@@ -1,6 +1,6 @@
 // A stand-in for the TripoAI model, to test the import pipeline before the real one
 // arrives: a rough mascot built the way an exported model would come, in its own
-// units (1.8 tall, feet at 0), its own head, fins held out 30°, legs in a slight V.
+// units (1.8 tall, feet at 0), its own head, arms held out 30°, legs in a slight V.
 //   npx tsx scripts/make-standin.ts   → public/models/stand-in.glb
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -12,11 +12,11 @@ const add = (g: THREE.BufferGeometry) => { g.deleteAttribute('uv'); parts.push(g
 add(new THREE.SphereGeometry(0.5, 32, 20).translate(0, 1.3, 0));
 // Body: a pear, narrow at the top under the head, round at the hips.
 add(new THREE.LatheGeometry([[0, 0.38], [0.2, 0.4], [0.3, 0.5], [0.32, 0.62], [0.27, 0.74], [0.18, 0.82], [0, 0.86]].map(([r, y]) => new THREE.Vector2(r, y)), 32));
-// Fins: teardrops from the shoulders, held 30° out.
+// Arms: teardrops from the shoulders, held 30° out.
 for (const sx of [1, -1]) {
-  const fin = new THREE.CapsuleGeometry(0.08, 0.32, 6, 12).translate(0, -0.2, 0);
-  fin.rotateZ(sx * 0.52);
-  add(fin.translate(sx * 0.27, 0.78, 0));
+  const arm = new THREE.CapsuleGeometry(0.08, 0.32, 6, 12).translate(0, -0.2, 0);
+  arm.rotateZ(sx * 0.52);
+  add(arm.translate(sx * 0.27, 0.78, 0));
 }
 // Legs: short, tapered, in a slight V.
 for (const sx of [1, -1]) {

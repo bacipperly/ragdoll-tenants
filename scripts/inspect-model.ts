@@ -29,7 +29,7 @@ ok(tris <= 15000, `triangles: ${tris} (aim for 5,000–15,000; 13 tenants share 
 ok(size[1] >= size[0] && size[1] >= size[2], 'stands up along +y');
 ok(true, g.rig ? `has its own rig (${g.rig.names.length} bones used): usable with "weights": "rig" in the .json` : 'no rig (our own weights are used)');
 ok(!(J.textures?.length), J.textures?.length ? 'has textures: ignored (the tenant material colours it; check no face is painted on)' : 'no textures');
-ok(true, g.part ? `${g.meshes} parts: used to place the head, fins and legs exactly` : '1 mesh, not segmented: parts are guessed from the shape');
+ok(true, g.part ? `${g.meshes} parts: used to place the head, arms and legs exactly` : '1 mesh, not segmented: parts are guessed from the shape');
 
 const m = prepareBodyModel('inspect', g.positions, g.normals, g.index, settings, { part: g.part, rig: g.rig });
 const H = m.landmarks.top - m.landmarks.feet;
@@ -38,7 +38,7 @@ for (const k of ['top', 'neck', 'shoulder', 'crotch', 'feet'] as const) {
   console.log(`  ${k.padEnd(9)} ${m.landmarks[k].toFixed(3)}  ${(((m.landmarks[k] - m.landmarks.feet) / H) * 100).toFixed(0).padStart(3)}%  ${m.found[k]}`);
 }
 console.log(`  head = ${(((m.landmarks.top - m.landmarks.neck) / H) * 100).toFixed(0)}% of the height (the brief: ~55%)`);
-console.log(`  fins held out ${(m.armAngle * 57.3).toFixed(0)}°, legs ${(m.legAngle * 57.3).toFixed(0)}°`);
+console.log(`  arms held out ${(m.armAngle * 57.3).toFixed(0)}°, legs ${(m.legAngle * 57.3).toFixed(0)}°`);
 if (m.part) {
   console.log('\nParts:');
   const counts = new Map<number, number>();
@@ -48,7 +48,7 @@ if (m.part) {
 if (m.measures) {
   const M = m.measures, H = M.height;
   console.log(`\nMeasured: head ${M.headWidth.toFixed(3)} wide × ${M.headHeight.toFixed(3)} tall (${((M.headWidth / M.headHeight - 1) * 100).toFixed(0)}% wider than tall), diameter ${((2 * M.headRadius / H) * 100).toFixed(0)}% of the height`);
-  console.log(`  hips at ${((M.hip / H) * 100).toFixed(0)}%, body ${((2 * M.torsoHalfWidth / H) * 100).toFixed(0)}% wide, fins ${((M.finLength / H) * 100).toFixed(0)}% long`);
+  console.log(`  hips at ${((M.hip / H) * 100).toFixed(0)}%, body ${((2 * M.torsoHalfWidth / H) * 100).toFixed(0)}% wide, arms ${((M.armLength / H) * 100).toFixed(0)}% long`);
   const f = calibrate(m);
   if (f) console.log(`Calibration (× our proportions): ${Object.entries(f).map(([k, v]) => `${k} ${v}`).join(', ')}`);
 }
@@ -56,12 +56,12 @@ if (g.rig) {
   const map = new Map<string, string[]>();
   for (const n of g.rig.names) { const o = ourBoneForRigBone(n); map.set(o, [...(map.get(o) ?? []), n.replace(/^.*:/, '')]); }
   if (g.rig.bones?.length) {
-    console.log(`\nFrom the rig's joints: hips at ${(((m.hip ?? 0) - m.landmarks.feet) / (m.landmarks.top - m.landmarks.feet) * 100).toFixed(0)}% of the height, knee at ${(m.kneeHeight * 100).toFixed(0)}% of the leg, fins out ${(m.armAngle * 57.3).toFixed(0)}°, legs ${(m.legAngle * 57.3).toFixed(0)}°; weights used: ${m.weights === 'rig' ? "the rig's" : 'ours'}`);
+    console.log(`\nFrom the rig's joints: hips at ${(((m.hip ?? 0) - m.landmarks.feet) / (m.landmarks.top - m.landmarks.feet) * 100).toFixed(0)}% of the height, knee at ${(m.kneeHeight * 100).toFixed(0)}% of the leg, arms out ${(m.armAngle * 57.3).toFixed(0)}°, legs ${(m.legAngle * 57.3).toFixed(0)}°; weights used: ${m.weights === 'rig' ? "the rig's" : 'ours'}`);
   }
   console.log('\nRig bones → ours:');
   for (const [o, ns] of map) console.log(`  ${o.padEnd(10)} ← ${ns.slice(0, 8).join(', ')}${ns.length > 8 ? `, … (${ns.length})` : ''}`);
 }
-console.log('\nProfile (width, and pieces across: 1 body, 2 legs, 3+ body and fins):');
+console.log('\nProfile (width, and pieces across: 1 body, 2 legs, 3+ body and arms):');
 const S = slices(m.positions, m.index, 24);
 const wMax = Math.max(...S.map((s) => s.maxX - s.minX));
 for (let k = S.length - 1; k >= 0; k--) {

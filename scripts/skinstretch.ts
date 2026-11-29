@@ -35,8 +35,8 @@ const seamGroups: number[][] = [];
   for (const g of map.values()) if (g.length > 1) seamGroups.push(g);
 }
 const growBy = new Map<string, number>();
-let seamAt = '', seamGap = 0, finGap = 0, grow = 0, growAt = '';
-const onFin = (i: number) => [0, 1, 2, 3].some((k) => sw[i * 4 + k] > 0.2 && /Arm/.test(names[si[i * 4 + k]] ?? ''));
+let seamAt = '', seamGap = 0, armGap = 0, grow = 0, growAt = '';
+const onArm = (i: number) => [0, 1, 2, 3].some((k) => sw[i * 4 + k] > 0.2 && /Arm/.test(names[si[i * 4 + k]] ?? ''));
 const P = new Float32Array(n * 3), v = new THREE.Vector3();
 let label = '';
 const worstBy = new Map<string, number>();
@@ -58,7 +58,7 @@ const sample = () => {
   for (const g of seamGroups) for (let k = 1; k < g.length; k++) {
     const a = g[0], b = g[k];
     const gap = Math.hypot(P[a * 3] - P[b * 3], P[a * 3 + 1] - P[b * 3 + 1], P[a * 3 + 2] - P[b * 3 + 2]);
-    if (g.some(onFin)) finGap = Math.max(finGap, gap);
+    if (g.some(onArm)) armGap = Math.max(armGap, gap);
     else if (gap > seamGap) { seamGap = gap; seamAt = `${label}: ${g.map((i) => [0, 1, 2, 3].filter((k) => sw[i * 4 + k] > 0.05).map((k) => `${names[si[i * 4 + k]]} ${sw[i * 4 + k].toFixed(2)}`).join('+')).join(' | ')} at y ${rest[g[0] * 3 + 1].toFixed(3)}`; }
   }
 };
@@ -86,7 +86,7 @@ console.log(`  folding (edges crushed under 30%, caps aside): ${folded} edges ·
   for (let e = 0; e < edges.length; e++) if (least[e] < 0.3 && !(edges[e][0] >= capFrom && edges[e][1] >= capFrom)) { const f = fam(edges[e][0]); where.set(f, (where.get(f) ?? 0) + 1); }
   console.log('  folding by part: ' + [...where].sort((a, b) => b[1] - a[1]).map(([k, c]) => `${k} ${c}`).join(' · '));
 }
-console.log(`  seams: ${seamGroups.length} shared points, widest gap ${(seamGap * 1000).toFixed(1)} mm at the legs and body, ${(finGap * 1000).toFixed(1)} mm where fins come away from the body (capped)`);
+console.log(`  seams: ${seamGroups.length} shared points, widest gap ${(seamGap * 1000).toFixed(1)} mm at the legs and body, ${(armGap * 1000).toFixed(1)} mm where arms come away from the body (capped)`);
 console.log(`  widest seam: ${seamAt}`);
 console.log(`  edges over 2× : ${[...worst].filter((s) => s > 2).length} of ${edges.length}; over 4×: ${[...worst].filter((s) => s > 4).length}`);
 for (const e of order.slice(0, 6)) {

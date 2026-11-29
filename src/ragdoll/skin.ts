@@ -5,11 +5,12 @@ import type { BodyDims, FaceShape } from './proportions';
 import { NEUTRAL, type FaceLetter, type Letters } from './mood';
 import type { GooHead } from './goo';
 import { bodyModel, buildImportedSkin, type Capsule } from './bodyModel';
+import { sculptedBody, sculptKey, sculptShapes } from './sculpt';
 
 /*
  * The character's skin: one smooth mesh draped over the physics skeleton.
  *
- * Every part (body, legs, fins, head) is a surface of revolution drawn from a
+ * Every part (body, legs, arms, head) is a surface of revolution drawn from a
  * radius profile in config.ts, built in the skeleton's rest pose. Each vertex is
  * bound to the one or two bones nearest it, with the weights blended across each
  * joint, so when the physics bends a joint the skin bends smoothly over it instead
@@ -42,15 +43,18 @@ export function acquireSkin(bone: BoneIndex, dims: BodyDims, capsules: Capsule[]
   if (!entry) {
     entry = { geometry: model ? buildImportedSkin(model, dims, capsules) : buildSkin(bone, dims), users: 0 };
     skins.set(key, entry);
+    keyOf.set(entry.geometry, key);
   }
   entry.users++;
   return entry.geometry;
 }
 
-const skinKey = (dims: BodyDims, model?: string) => (model ? `${dims.key}|${model}` : dims.key);
+const skinKey = (dims: BodyDims, model?: string) => (model ? `${dims.key}|${model}` : `${dims.key}|${sculptKey()}`);
+/** Each shared skin's key, so it's released under the key it was made with (a sculpted body's look can change in between). */
+const keyOf = new WeakMap<THREE.BufferGeometry, string>();
 
-export function releaseSkin(dims: BodyDims, model?: string): void {
-  const key = skinKey(dims, model);
+export function releaseSkin(dims: BodyDims, model?: string, geometry?: THREE.BufferGeometry): void {
+  const key = (geometry && keyOf.get(geometry)) ?? skinKey(dims, model);
   const entry = skins.get(key);
   if (!entry) return;
   if (--entry.users <= 0) {
@@ -60,10 +64,16 @@ export function releaseSkin(dims: BodyDims, model?: string): void {
 }
 
 /**
- * The rest-pose skin: belly, legs, fins and butt cheeks as one blended surface
+ * The rest-pose skin: belly, legs, arms and butt cheeks as one blended surface
  * (blendskin.ts), each limb melting into the body with a soft fillet.
  */
 function buildSkin(bone: BoneIndex, B: BodyDims): THREE.BufferGeometry {
+  // A sculpted body (sculpt.ts): the model's torso and legs with balloon arms.
+  const sculpt = sculptedBody();
+  if (sculpt) {
+    const { shapes, cell } = sculptShapes(sculpt, B, bone);
+    return blendedSkin(shapes, cell, bone('__count'));
+  }
   const belly = bone('torso');
   const chest = bone('chest');
   const shapes: Shape[] = [];
@@ -87,12 +97,12 @@ function buildSkin(bone: BoneIndex, B: BodyDims): THREE.BufferGeometry {
     const upper = bone(`upperArm${side}`);
     const fore = bone(`forearm${side}`);
     const elbowY = B.shoulderY - B.upperArmLen;
-    // Fins: forearm at the tip, upper arm above the elbow, rooted in the chest. Built
+    // Arms: forearm at the tip, upper arm above the elbow, rooted in the chest. Built
     // swung out from the shoulder so they don't melt into the belly's sides.
     shapes.push({
       profile: B.skin.arm, cx: sx * B.shoulderX, cz: 0, yOffset: B.shoulderY, squashZ: SKIN.armThickness,
       group: 'limb', blend: 0.018 * size, region: 2,
-      swing: { px: sx * B.shoulderX, py: B.shoulderY, angle: sx * SKIN.finSplay, bones: [upper, fore] },
+      swing: { px: sx * B.shoulderX, py: B.shoulderY, angle: sx * SKIN.armSplay, bones: [upper, fore] },
       root: { x: sx * B.shoulderX, y: B.shoulderY, z: 0, radius: 0.03 * size },
       influence: (y) => y > (B.shoulderY + elbowY) / 2
         ? blendAcross(upper, chest, y, B.shoulderY, 0.02)

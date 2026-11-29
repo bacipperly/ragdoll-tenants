@@ -6,7 +6,7 @@
  * Face things (glasses, bow, headphones, pacifier, whiskers) are laid out in the face's
  * own units (head radius 0.2, +z out of the face) and worn by the Face, so they ride the
  * squishy goo head like the eyes do. Body things hang off a bone: the backpack off the
- * chest, the bag off the belly, the cane off a fin, kept upright every frame.
+ * chest, the bag off the belly, the cane off an arm, kept upright every frame.
  *
  * Everything is built once when the outfit changes; per frame only the cane moves.
  */
@@ -239,7 +239,7 @@ function bag(o: NonNullable<Outfit['bag']>, D: BodyDims, bellyY: number): THREE.
   return g;
 }
 
-/** A walking cane with a crook, held at a fin's tip and kept upright, reaching the ground. */
+/** A walking cane with a crook, held at an arm's tip and kept upright, reaching the ground. */
 class Cane {
   readonly root = new THREE.Group();
   private readonly shaft: THREE.Mesh;

@@ -11,7 +11,7 @@ const step = (s: number) => { for (let t = 0; t < s; t += 1 / 60) { phys.step(1 
 const folds = (label: string) => {
   r.group.updateMatrixWorld(true); m.skeleton.update();
   for (let i = 0; i < n; i++) m.getVertexPosition(i, P[i]);
-  const si = g.getAttribute('skinIndex'); const byBone: Record<number, number> = {}; let flipped = 0; const fin = new Set([3, 4, 7, 8]); let finF = 0;
+  const si = g.getAttribute('skinIndex'); const byBone: Record<number, number> = {}; let flipped = 0; const arm = new Set([3, 4, 7, 8]); let armF = 0;
   const ab = new THREE.Vector3(), ac = new THREE.Vector3(), rest = new THREE.Vector3(), ra = new THREE.Vector3(), rb = new THREE.Vector3(), rc = new THREE.Vector3();
   const pos = g.getAttribute('position');
   for (let t = 0; t < idx.length; t += 3) {
@@ -22,9 +22,9 @@ const folds = (label: string) => {
     if (ab.lengthSq() < 1e-14 || rest.lengthSq() < 1e-14) continue;
     const bone = m.skeleton.bones[si.getX(a)]; const q = bone.quaternion;
     rest.applyQuaternion(q);
-    if (ab.dot(rest) < 0) { flipped++; byBone[si.getX(a)] = (byBone[si.getX(a)] ?? 0) + 1; if (fin.has(si.getX(a))) finF++; }
+    if (ab.dot(rest) < 0) { flipped++; byBone[si.getX(a)] = (byBone[si.getX(a)] ?? 0) + 1; if (arm.has(si.getX(a))) armF++; }
   }
-  console.log(label.padEnd(14), 'flipped tris', flipped, '(fin', finF + ')', JSON.stringify(byBone));
+  console.log(label.padEnd(14), 'flipped tris', flipped, '(arm', armF + ')', JSON.stringify(byBone));
 };
 step(1.5); folds('standing');
 r.setMoveInput(0, 1); step(0.7); folds('walking'); step(0.35); folds('walking 2'); r.setMoveInput(0, 0);

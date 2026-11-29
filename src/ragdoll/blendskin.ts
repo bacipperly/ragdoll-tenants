@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 /*
- * One blended skin surface from several lathed shapes (belly, legs, fins).
+ * One blended skin surface from several lathed shapes (belly, legs, arms).
  *
  * Each shape is a surface of revolution round a vertical axis, given as a radius
  * profile, the same as the drawing's outlines in config.ts. Instead of meshing each one
@@ -13,10 +13,10 @@ import * as THREE from 'three';
  *
  * Limbs blend only into the body, not into each other, so the legs stay two legs.
  *
- * Fins hang inside the belly's outline in the rest pose, so a fin is blended in a
+ * Arms hang inside the belly's outline in the rest pose, so an arm is blended in a
  * "build pose" swung out from the shoulder by `splay`; the finished vertices are then
  * swung back by their skin weights, which is exactly what skinning undoes again when the
- * physics swings the fin out.
+ * physics swings the arm out.
  */
 
 /** Up to two bone influences: [boneA, boneB, weightA, weightB]. */
@@ -27,11 +27,11 @@ export interface Shape {
   profile: readonly (readonly [number, number])[];
   /** Axis position, and a height offset added to the profile's heights. */
   cx: number; cz: number; yOffset: number;
-  /** Flattens the cross-section front to back (fins), 1 = round. */
+  /** Flattens the cross-section front to back (arms), 1 = round. */
   squashZ: number;
   /** Which group it's in: limbs blend into 'body' with `blend`, not into each other. */
   group: 'body' | 'limb';
-  /** Which part it is, for clothes: 0 belly, 1 leg, 2 fin, 3 butt (see outfit.ts). */
+  /** Which part it is, for clothes: 0 belly, 1 leg, 2 arm, 3 butt (see outfit.ts). */
   region?: 0 | 1 | 2 | 3;
   /** Fillet size where this limb meets the body (world units). */
   blend: number;
@@ -39,11 +39,31 @@ export interface Shape {
   influence: (y: number) => Influence;
   /**
    * Only blend near this point (build space), fading out between `radius` and twice
-   * that: a fin melts into the shoulder at its root, not all along the side.
+   * that: an arm melts into the shoulder at its root, not all along the side.
    */
   root?: { x: number; y: number; z: number; radius: number };
   /** Build pose: swung about the z axis through (px, py) by `angle` (rad); `bones` swing with it. */
   swing?: { px: number; py: number; angle: number; bones: number[] };
+  /**
+   * A shape given by its own distance function instead of a profile (a sculpted body,
+   * sampled from a model: see sculpt.ts). It weighs its own bones and clothes data, by
+   * where on it a point is, since one such shape can span the belly and both legs.
+   */
+  custom?: CustomShape;
+}
+
+export interface CustomShape {
+  /** Bounds (rest pose = build pose: custom shapes don't swing). */
+  min: THREE.Vector3; max: THREE.Vector3;
+  /** Roughly the signed distance to the surface (negative inside). */
+  distance(x: number, y: number, z: number): number;
+  /** Adds this point's bone weights (summing to 1) through `add`. */
+  weigh(x: number, y: number, z: number, add: (bone: number, w: number) => void): void;
+  /**
+   * The clothes data at this point, into out: [belly share, leg share, how far along the
+   * leg (0 at the hip, 1 at the tip), angle round the leg (0 at the front)].
+   */
+  cloth(x: number, y: number, z: number, out: Float32Array): void;
 }
 
 const LUT = 96;
@@ -71,6 +91,13 @@ class Field {
   private tH0 = 0; // height of row 0
 
   constructor(readonly s: Shape, private readonly margin: number) {
+    if (s.custom) {
+      this.h0 = this.h1 = this.dh = 0;
+      this.cosA = 1; this.sinA = 0; this.invSquash = 1;
+      this.min.copy(s.custom.min).subScalar(margin);
+      this.max.copy(s.custom.max).addScalar(margin);
+      return;
+    }
     // Sample the smooth curve through the profile, then resample evenly in height.
     const curve = new THREE.SplineCurve(s.profile.map(([h, r]) => new THREE.Vector2(h, r)));
     const pts = curve.getPoints(400);
@@ -161,6 +188,7 @@ class Field {
     // Outside its box (the shape padded by `margin`): at least margin + the box distance away,
     // and margin is bigger than any fillet, so far shapes never blend or weigh in.
     if (ox + oy + oz > 0) return Math.sqrt(ox * ox + oy * oy + oz * oz) + this.margin;
+    if (this.s.custom) return this.s.custom.distance(x, y, z);
     this.local(x, y, z);
     const s = this.s;
     const dx = this.lx - s.cx, dz = (this.lz - s.cz) * this.invSquash;
@@ -301,7 +329,10 @@ export function blendedSkin(shapes: Shape[], cell: number, boneCount: number): T
   for (const f of fields) if (f.s.swing) for (const b of f.s.swing.bones) swingOf[b] = f.s.swing;
   const p = new THREE.Vector3(), n = new THREE.Vector3(), rp = new THREE.Vector3(), rn = new THREE.Vector3();
   const top = [0, 0, 0, 0], topW = [0, 0, 0, 0];
-  // For clothes: how much of each vertex is belly/leg/fin/butt, and where it is on them.
+  const custom = new Float32Array(4);
+  let shapeW = 0;
+  const addWeight = (bone: number, w: number) => { weights[bone] += shapeW * w; };
+  // For clothes: how much of each vertex is belly/leg/arm/butt, and where it is on them.
   const clothA = new Float32Array(count * 4);
   const clothB = new Float32Array(count * 4);
   for (let v = 0; v < count; v++) {
@@ -327,6 +358,20 @@ export function blendedSkin(shapes: Shape[], cell: number, boneCount: number): T
       const span = Math.max(f.s.blend * rootFade(f.s, p.x, p.y, p.z), cell);
       const w = Math.max(0, 1 - (dist[s] - dMin) / span) ** 2;
       if (w <= 0) continue;
+      if (f.s.custom) {
+        shapeW = w;
+        f.s.custom.weigh(p.x, p.y, p.z, addWeight);
+        f.s.custom.cloth(p.x, p.y, p.z, custom);
+        clothA[v * 4] += w * custom[0];
+        clothA[v * 4 + 1] += w * custom[1];
+        if (custom[1] > 0) {
+          const wl = w * custom[1];
+          clothB[v * 4 + 1] += wl * custom[2];
+          limbW += wl;
+          if (wl > bestLimbW) { bestLimbW = wl; clothB[v * 4 + 3] = custom[3]; }
+        }
+        continue;
+      }
       f.local(p.x, p.y, p.z);
       const inf = f.s.influence(f.ly);
       weights[inf[0]] += w * inf[2];
@@ -357,7 +402,7 @@ export function blendedSkin(shapes: Shape[], cell: number, boneCount: number): T
     const sum = topW[0] + topW[1] + topW[2] + topW[3] || 1;
 
     // Back to the rest pose. Skinning will put this vertex at (w_still + w_swung·R)·rest
-    // when the fin is at its build angle, so solve that exactly: in the swing plane it's a
+    // when the arm is at its build angle, so solve that exactly: in the swing plane it's a
     // complex multiply by (w_still + w_swung·e^{iθ}), undone by dividing by it.
     let ws = 0;
     let sw: Shape['swing'] = undefined;
@@ -387,8 +432,14 @@ export function blendedSkin(shapes: Shape[], cell: number, boneCount: number): T
     normals[v * 3] = rn.x; normals[v * 3 + 1] = rn.y; normals[v * 3 + 2] = rn.z;
   }
 
-  // Wind every triangle to face along its normals (outward).
+  // Wind the triangles to face outward. The quads above are already wound consistently
+  // (by which side of each crossed edge is inside), so this only picks the direction for
+  // the whole mesh, by a vote against the normals: deciding triangle by triangle flips
+  // good ones wherever the normals are unsure (in tight creases, or where swinging back
+  // to the rest pose has folded the skin a little), and those show as dark or see-through
+  // specks.
   const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  let vote = 0;
   for (let t = 0; t < index.length; t += 3) {
     const i0 = index[t], i1 = index[t + 1], i2 = index[t + 2];
     a.fromArray(pos, i0 * 3); b.fromArray(pos, i1 * 3); c.fromArray(pos, i2 * 3);
@@ -396,8 +447,9 @@ export function blendedSkin(shapes: Shape[], cell: number, boneCount: number): T
     const nx0 = normals[i0 * 3] + normals[i1 * 3] + normals[i2 * 3];
     const ny0 = normals[i0 * 3 + 1] + normals[i1 * 3 + 1] + normals[i2 * 3 + 1];
     const nz0 = normals[i0 * 3 + 2] + normals[i1 * 3 + 2] + normals[i2 * 3 + 2];
-    if (b.x * nx0 + b.y * ny0 + b.z * nz0 < 0) { index[t + 1] = i2; index[t + 2] = i1; }
+    vote += b.x * nx0 + b.y * ny0 + b.z * nz0 < 0 ? -1 : 1;
   }
+  if (vote < 0) for (let t = 0; t < index.length; t += 3) { const i1 = index[t + 1]; index[t + 1] = index[t + 2]; index[t + 2] = i1; }
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));

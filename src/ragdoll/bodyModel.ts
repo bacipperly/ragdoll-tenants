@@ -51,7 +51,7 @@ export interface BodyModelSettings {
 }
 
 /** What each separate part of a segmented model is. */
-export type PartRole = 'head' | 'face' | 'torso' | 'finL' | 'finR' | 'legL' | 'legR';
+export type PartRole = 'head' | 'face' | 'torso' | 'armL' | 'armR' | 'legL' | 'legR';
 
 /** A model's own rig, per vertex: up to 4 joints (indices into names) and weights. */
 export interface ModelRig {
@@ -65,7 +65,7 @@ export interface ModelMeasures {
   height: number;
   headRadius: number; headWidth: number; headHeight: number;
   hip: number; torsoHalfWidth: number;
-  finLength: number; finHalfWidth: number; finRootX: number;
+  armLength: number; armHalfWidth: number; armRootX: number;
   legHalfWidth: number; legX: number;
 }
 
@@ -85,6 +85,15 @@ export interface BodyModel {
   /** Segmented models: each vertex's part, and what each part is. */
   part: Int32Array | null;
   roles: PartRole[];
+  /** Arms held out (a T-pose): where, in the model (see findArmsOut). */
+  armsOut: ArmsOut | null;
+  /**
+   * One mesh with its arms held out: each vertex's role, told from the shape (1 the
+   * left arm, at +x; −1 the right; 2 the body round them; 0 the rest), so the arms get a
+   * limb's weights and the shoulders and neck the body's, as segmented models do.
+   * (Weighted by distance, the shoulders and neck would swing with the arms.)
+   */
+  armSide: Int8Array | null;
   /** Height of the hip joints (the tops of the legs), when the legs are separate parts. */
   hip: number | null;
   rig: ModelRig | null;
@@ -112,7 +121,7 @@ export interface Slice { y: number; minX: number; maxX: number; pieces: [number,
 
 /**
  * Cross-sections of the mesh at n heights: where each triangle crosses the plane gives
- * an x interval; overlapping intervals merge into pieces (a body, two legs, fins…).
+ * an x interval; overlapping intervals merge into pieces (a body, two legs, arms…).
  */
 export function slices(positions: Float32Array, index: Uint32Array, n = 48): Slice[] {
   let minY = Infinity, maxY = -Infinity, minX = Infinity, maxX = -Infinity;
@@ -160,10 +169,10 @@ const onCentre = (p: [number, number], tol: number) => p[0] <= tol && p[1] >= -t
  *   crotch:   going up from the feet, the first height where the body crosses the
  *             centre line (legs never do);
  *   neck:     the narrowest height between the body and the head;
- *   shoulder: just under the neck (the character has no neck to speak of; the fins
+ *   shoulder: just under the neck (the character has no neck to speak of; the arms
  *             hang from the top of the body).
  */
-export function findLandmarks(positions: Float32Array, index: Uint32Array, set: Partial<Landmarks> = {}): { landmarks: Landmarks; found: BodyModel['found'] } {
+export function findLandmarks(positions: Float32Array, index: Uint32Array, set: Partial<Landmarks> = {}): { landmarks: Landmarks; found: BodyModel['found']; armsOut: ArmsOut | null } {
   const S = slices(positions, index);
   const half = (S[1].y - S[0].y) / 2;
   const feet = S[0].y - half, top = S[S.length - 1].y + half, H = top - feet;
@@ -173,14 +182,17 @@ export function findLandmarks(positions: Float32Array, index: Uint32Array, set: 
     if (!S[k - 1].pieces.some((p) => onCentre(p, tol)) && S[k].pieces.some((p) => onCentre(p, tol))) { det.crotch = S[k].y - half; break; }
   }
   const from = (det.crotch ?? feet + 0.15 * H) + 0.15 * H;
+  // Arms held out (a T-pose): the shoulders are at the arms, and the head sits on them.
+  const armsOut = findArmsOut(S, from, top - 0.15 * H, tol);
+  if (armsOut) { det.shoulder = armsOut.shoulder; det.neck = armsOut.top; }
   let narrow = Infinity;
   for (const s of S) {
-    if (s.y <= from || s.y >= top - 0.2 * H) continue;
+    if (armsOut || s.y <= from || s.y >= top - 0.2 * H) continue;
     const centre = s.pieces.find((p) => onCentre(p, tol));
-    const w = centre ? centre[1] - centre[0] : Infinity; // the body's own width (not the fins)
+    const w = centre ? centre[1] - centre[0] : Infinity; // the body's own width (not the arms)
     if (w < narrow) { narrow = w; det.neck = s.y; }
   }
-  if (det.neck !== undefined) det.shoulder = det.neck - 0.12 * (det.neck - (det.crotch ?? feet + 0.12 * H));
+  if (det.neck !== undefined && !armsOut) det.shoulder = det.neck - 0.12 * (det.neck - (det.crotch ?? feet + 0.12 * H));
   // Guesses, as shares of the height, from the drawn character (head ~55%).
   const guess: Landmarks = { feet, crotch: feet + 0.12 * H, shoulder: feet + 0.38 * H, neck: feet + 0.45 * H, top };
   const landmarks = { ...guess } as Landmarks;
@@ -190,12 +202,43 @@ export function findLandmarks(positions: Float32Array, index: Uint32Array, set: 
     else if (k === 'feet' || k === 'top' || det[k] !== undefined) { landmarks[k] = k === 'feet' ? feet : k === 'top' ? top : det[k]!; found[k] = 'detected'; }
     else found[k] = 'guessed';
   }
-  return { landmarks, found };
+  return { landmarks, found, armsOut };
+}
+
+/** Arms held out sideways: where they are, from the slices (see findArmsOut). */
+export interface ArmsOut { shoulder: number; top: number; tipX: number; tipY: number; bodyHalf: number }
+
+/**
+ * Arms held out sideways (a T-pose, or nearly) show as a band of slices far wider than
+ * the body just above and below it. Looks between y0 and y1 for the widest slice and
+ * grows the band round it while it stays over 60% of that width; it's the arms only if
+ * the slices either side are under half as wide. Then the shoulders are at the band's
+ * middle, and the tip is the outermost point (at the middle of the slices reaching it).
+ */
+function findArmsOut(S: Slice[], y0: number, y1: number, tol: number): ArmsOut | null {
+  const span = (s: Slice) => s.maxX - s.minX;
+  let k = -1;
+  for (let i = 0; i < S.length; i++) if (S[i].y > y0 && S[i].y < y1 && (k < 0 || span(S[i]) > span(S[k]))) k = i;
+  if (k < 0) return null;
+  const w = span(S[k]);
+  let a = k, b = k;
+  while (a > 0 && span(S[a - 1]) > 0.6 * w) a--;
+  while (b < S.length - 1 && span(S[b + 1]) > 0.6 * w) b++;
+  if (a === 0 || b === S.length - 1 || span(S[a - 1]) > 0.5 * w || span(S[b + 1]) > 0.5 * w) return null;
+  const half = (S[1].y - S[0].y) / 2;
+  const reach = Math.max(...S.slice(a, b + 1).map((s) => Math.max(-s.minX, s.maxX)));
+  const tips = S.slice(a, b + 1).filter((s) => Math.max(-s.minX, s.maxX) > reach - tol);
+  const below = S[a - 1].pieces.find((p) => onCentre(p, tol)) ?? [S[a - 1].minX, S[a - 1].maxX];
+  return {
+    shoulder: (S[a].y + S[b].y) / 2, top: S[b].y + half,
+    tipX: reach, tipY: tips.reduce((t, s) => t + s.y, 0) / tips.length,
+    bodyHalf: (below[1] - below[0]) / 2,
+  };
 }
 
 /**
  * How far a pair of limbs is held out from hanging straight down (radians): fitted to
- * how the pieces off the centre line (fins, or legs) drift outward as they go down.
+ * how the pieces off the centre line (arms, or legs) drift outward as they go down.
  */
 function limbAngle(S: Slice[], y0: number, y1: number, tol: number): number {
   let n = 0, sy = 0, sx = 0, syy = 0, sxy = 0;
@@ -213,12 +256,12 @@ function limbAngle(S: Slice[], y0: number, y1: number, tol: number): number {
 }
 
 /**
- * The fins' angle out from hanging straight down (radians): from the shoulder (just
- * inside the body's edge at shoulder height) to the fin tip, which is the lowest
+ * The arms' angle out from hanging straight down (radians): from the shoulder (just
+ * inside the body's edge at shoulder height) to the arm tip, which is the lowest
  * height with a piece more than the body and legs account for (one body above the
  * crotch, two legs below it): its outermost piece.
  */
-function finAngle(S: Slice[], L: Landmarks, tol: number): number {
+function measureArmAngle(S: Slice[], L: Landmarks, tol: number): number {
   let tip: [number, number] | null = null;
   for (const s of S) {
     if (s.y > L.shoulder) break;
@@ -260,7 +303,7 @@ function axisOf(xs: number[], ys: number[]): { angle: number; length: number; ha
  * Works out what each part of a segmented model is, from where it sits: the head is
  * the part at the top; small parts on its front are the face (eyes, mouth); parts
  * that reach the feet are the legs; of the rest, the biggest is the torso and the
- * others are fins, by side (+x is the character's left).
+ * others are arms, by side (+x is the character's left).
  */
 function classifyParts(pos: Float32Array, part: Int32Array): PartRole[] {
   const n = Math.max(...part) + 1;
@@ -289,7 +332,7 @@ function classifyParts(pos: Float32Array, part: Int32Array): PartRole[] {
   const torso = rest.reduce((a, b) => (box[b].count > box[a].count ? b : a), rest[0]);
   for (const i of rest) {
     if (i === torso) continue;
-    if (Math.abs(centre(box[i], 0)) > 0.25 * (box[torso].max[0] - box[torso].min[0])) roles[i] = centre(box[i], 0) >= 0 ? 'finL' : 'finR';
+    if (Math.abs(centre(box[i], 0)) > 0.25 * (box[torso].max[0] - box[torso].min[0])) roles[i] = centre(box[i], 0) >= 0 ? 'armL' : 'armR';
   }
   return roles;
 }
@@ -333,10 +376,124 @@ function minAreaFill(pts: [number, number, number][]): [number, number, number][
 /**
  * Closes each part's open edges. Segmenting cuts one mesh into pieces, leaving every
  * part open where it was cut from its neighbour; where a part comes away from another
- * as the body moves (a fin that hugged the side, lifting off it), you'd see into its
+ * as the body moves (an arm that hugged the side, lifting off it), you'd see into its
  * hollow inside. Each open loop is filled with the least-area patch spanning it, so the
  * part is a closed shell. Returns the mesh with the caps added.
  */
+/**
+ * A model with its arms out, cut under its head: what's left just under the cut is the
+ * start of its head (lips and flaps that would show as a frill under the goo head), so
+ * the top of the body is formed into a neck instead: a short round tube, sized from the
+ * neck's depth below the cut, that the body blends into on the way up. Only the middle is
+ * formed; the shoulders either side bend down with the arms as before.
+ */
+function neckShape(src: Float32Array, kept: Int32Array, L: Landmarks, arms: ArmsOut) {
+  const H = L.top - L.feet, bh = arms.bodyHalf;
+  const y0 = L.neck - 0.035 * H, y1 = L.neck - 0.02 * H;
+  let front = -Infinity, back = Infinity;
+  for (let i = 0; i < kept.length; i++) {
+    const vy = src[i * 3 + 1];
+    if (kept[i] < 0 || vy < y0 || vy > y1 || Math.abs(src[i * 3]) > 0.25 * bh) continue;
+    front = Math.max(front, src[i * 3 + 2]); back = Math.min(back, src[i * 3 + 2]);
+  }
+  if (!(front > back)) return null;
+  const az = (front - back) / 2, ax = Math.min(0.7 * bh, 1.3 * az);
+  return {
+    cz: (front + back) / 2, ax, az,
+    /** Where the body starts turning into the neck, and where it's all neck. */
+    base: L.neck - 0.04 * H, full: L.neck - 0.015 * H, top: L.neck,
+    /** How much of a vertex at x is the neck's (1 in the middle, 0 at the shoulders). */
+    share: (x: number) => 1 - THREE.MathUtils.smoothstep(Math.abs(x), 0.8 * bh, 1.1 * bh),
+  };
+}
+
+/**
+ * Smooths an area of a mesh (each vertex by its share, 0–1, in `zone`): each step moves
+ * a vertex part way to the middle of its neighbours. Copies of a vertex (`groups`, split
+ * for shading) move together; the mesh's open edges keep their height (they only move
+ * across, so a cut's edge stays level). Its normals are then taken
+ * from the smoothed surface.
+ */
+function smoothArea(pos: Float32Array, nrm: Float32Array, index: Uint32Array, count: number, zone: Float32Array, groups: number[][]) {
+  const STEPS = 12, RATE = 0.6;
+  const rep = Int32Array.from({ length: count }, (_, i) => i);
+  for (const g of groups) for (const v of g) rep[v] = g[0];
+  // Neighbours (by representative), and the open edges.
+  const nbr = new Map<number, Set<number>>(), edgeUse = new Map<number, number>();
+  for (let t = 0; t < index.length; t += 3) for (let e = 0; e < 3; e++) {
+    const a = rep[index[t + e]], b = rep[index[t + ((e + 1) % 3)]];
+    if (a === b) continue;
+    if (!nbr.has(a)) nbr.set(a, new Set());
+    if (!nbr.has(b)) nbr.set(b, new Set());
+    nbr.get(a)!.add(b); nbr.get(b)!.add(a);
+    const k = Math.min(a, b) * count + Math.max(a, b);
+    edgeUse.set(k, (edgeUse.get(k) ?? 0) + 1);
+  }
+  const fixed = new Uint8Array(count);
+  for (const [k, c] of edgeUse) if (c === 1) { fixed[Math.floor(k / count)] = 1; fixed[k % count] = 1; }
+  const moving = [...nbr.keys()].filter((r) => zone[r] > 0);
+  const next = new Float32Array(moving.length * 3);
+  for (let s = 0; s < STEPS; s++) {
+    moving.forEach((r, k) => {
+      let x = 0, y = 0, z = 0;
+      const ns = nbr.get(r)!;
+      for (const u of ns) { x += pos[u * 3]; y += pos[u * 3 + 1]; z += pos[u * 3 + 2]; }
+      const w = RATE * zone[r], n = ns.size;
+      next[k * 3] = pos[r * 3] + w * (x / n - pos[r * 3]);
+      next[k * 3 + 1] = fixed[r] ? pos[r * 3 + 1] : pos[r * 3 + 1] + w * (y / n - pos[r * 3 + 1]);
+      next[k * 3 + 2] = pos[r * 3 + 2] + w * (z / n - pos[r * 3 + 2]);
+    });
+    moving.forEach((r, k) => { pos[r * 3] = next[k * 3]; pos[r * 3 + 1] = next[k * 3 + 1]; pos[r * 3 + 2] = next[k * 3 + 2]; });
+  }
+  // Copies follow their representative.
+  for (let v = 0; v < count; v++) if (rep[v] !== v) { const r = rep[v]; pos[v * 3] = pos[r * 3]; pos[v * 3 + 1] = pos[r * 3 + 1]; pos[v * 3 + 2] = pos[r * 3 + 2]; }
+  // Normals from the faces around each smoothed vertex.
+  const fn = new Float32Array(count * 3);
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  for (let t = 0; t < index.length; t += 3) {
+    const i0 = index[t], i1 = index[t + 1], i2 = index[t + 2];
+    if (!zone[rep[i0]] && !zone[rep[i1]] && !zone[rep[i2]]) continue;
+    a.fromArray(pos, i0 * 3); b.fromArray(pos, i1 * 3); c.fromArray(pos, i2 * 3);
+    c.sub(b); b.sub(a); b.cross(c); // area-weighted face normal
+    for (const i of [i0, i1, i2]) { const r = rep[i]; fn[r * 3] += b.x; fn[r * 3 + 1] += b.y; fn[r * 3 + 2] += b.z; }
+  }
+  for (let v = 0; v < count; v++) {
+    const r = rep[v], w = zone[r];
+    if (w <= 0) continue;
+    const l = Math.hypot(fn[r * 3], fn[r * 3 + 1], fn[r * 3 + 2]);
+    if (l < 1e-12) continue;
+    let nx = nrm[v * 3] + w * (fn[r * 3] / l - nrm[v * 3]), ny = nrm[v * 3 + 1] + w * (fn[r * 3 + 1] / l - nrm[v * 3 + 1]), nz = nrm[v * 3 + 2] + w * (fn[r * 3 + 2] / l - nrm[v * 3 + 2]);
+    const nl = Math.hypot(nx, ny, nz) || 1;
+    nrm[v * 3] = nx / nl; nrm[v * 3 + 1] = ny / nl; nrm[v * 3 + 2] = nz / nl;
+  }
+}
+
+/** The vertices on the open edges of a mesh (edges used by one triangle), welded by position. */
+function openEdgeVertices(pos: Float32Array, tris: ArrayLike<number>): number[] {
+  const weld = new Map<string, number>(), same = new Int32Array(pos.length / 3);
+  for (let v = 0; v < same.length; v++) {
+    const k = `${pos[v * 3]},${pos[v * 3 + 1]},${pos[v * 3 + 2]}`;
+    if (!weld.has(k)) weld.set(k, v);
+    same[v] = weld.get(k)!;
+  }
+  const uses = new Map<number, number>(), n = same.length;
+  for (let t = 0; t < tris.length; t += 3) for (let e = 0; e < 3; e++) {
+    const a = same[tris[t + e]], b = same[tris[t + ((e + 1) % 3)]];
+    const k = Math.min(a, b) * n + Math.max(a, b);
+    uses.set(k, (uses.get(k) ?? 0) + 1);
+  }
+  const open = new Set<number>();
+  for (const [k, c] of uses) if (c === 1) { open.add(Math.floor(k / n)); open.add(k % n); }
+  // Every copy of each welded vertex.
+  const out: number[] = [];
+  for (let v = 0; v < n; v++) if (open.has(same[v])) out.push(v);
+  return out;
+}
+
+/** How far inside the surface the caps sit, × the model's height (see capParts). */
+const CAP_INSET = 0.02;
+
+
 function capParts(pos: Float32Array, nrm: Float32Array, index: Uint32Array, part: Int32Array, roles: PartRole[]) {
   const P = Array.from(pos), N = Array.from(nrm), I = Array.from(index), Q = Array.from(part);
   const H = (() => { let lo = Infinity, hi = -Infinity; for (let i = 1; i < pos.length; i += 3) { lo = Math.min(lo, pos[i]); hi = Math.max(hi, pos[i]); } return hi - lo; })();
@@ -370,7 +527,14 @@ function capParts(pos: Float32Array, nrm: Float32Array, index: Uint32Array, part
     // Fill the opening (copies of its outline's points, so the cap gets its own shading),
     // reversing the outline's direction so the cap closes the shell the other way round.
     const tris = minAreaFill(loop.map((u) => [pos[u * 3], pos[u * 3 + 1], pos[u * 3 + 2]] as [number, number, number]));
-    const dup = loop.map((u) => { const d = P.length / 3; P.push(pos[u * 3], pos[u * 3 + 1], pos[u * 3 + 2]); N.push(0, 0, 0); Q.push(part[u]); return d; });
+    // Recessed a little inside the surface (along it, inward): spanning a long opening
+    // down a curving side, a flat patch would otherwise cut out through the skin.
+    const inset = CAP_INSET * H;
+    const dup = loop.map((u) => {
+      const d = P.length / 3;
+      P.push(pos[u * 3] - inset * nrm[u * 3], pos[u * 3 + 1] - inset * nrm[u * 3 + 1], pos[u * 3 + 2] - inset * nrm[u * 3 + 2]);
+      N.push(0, 0, 0); Q.push(part[u]); return d;
+    });
     for (const [i0, i1, i2] of tris) {
       const a0 = dup[i2], a1 = dup[i1], a2 = dup[i0];
       I.push(a0, a1, a2);
@@ -404,11 +568,13 @@ export function prepareBodyModel(name: string, positions: Float32Array, normals:
   }
   cx /= pos.length / 3; cz /= pos.length / 3;
   for (let i = 0; i < pos.length; i += 3) { pos[i] -= cx; pos[i + 2] -= cz; }
-  const { landmarks, found } = findLandmarks(pos, index, settings.landmarks);
+  const { landmarks, found, armsOut } = findLandmarks(pos, index, settings.landmarks);
   const S = slices(pos, index);
   const L = landmarks;
   const tol = 0.01 * (L.top - L.feet);
-  let armAngle = finAngle(S, L, tol);
+  let armAngle = armsOut
+    ? Math.atan2(armsOut.tipX - 0.7 * armsOut.bodyHalf, L.shoulder - armsOut.tipY)
+    : measureArmAngle(S, L, tol);
   let legAngle = limbAngle(S, L.feet + 0.1 * (L.crotch - L.feet), L.crotch - 0.1 * (L.crotch - L.feet), tol);
   let hip: number | null = null, measures: ModelMeasures | null = null;
   const rig0 = extra.rig ?? null;
@@ -417,8 +583,8 @@ export function prepareBodyModel(name: string, positions: Float32Array, normals:
   let part = extra.part ?? null, roles: PartRole[] = part ? classifyParts(pos, part) : [];
   const fromWeights = !part && !!rig0;
   if (fromWeights) {
-    const ROLE: Record<string, PartRole> = { head: 'head', thighL: 'legL', shinL: 'legL', thighR: 'legR', shinR: 'legR', upperArmL: 'finL', forearmL: 'finL', upperArmR: 'finR', forearmR: 'finR' };
-    roles = ['head', 'torso', 'finL', 'finR', 'legL', 'legR'];
+    const ROLE: Record<string, PartRole> = { head: 'head', thighL: 'legL', shinL: 'legL', thighR: 'legR', shinR: 'legR', upperArmL: 'armL', forearmL: 'armL', upperArmR: 'armR', forearmR: 'armR' };
+    roles = ['head', 'torso', 'armL', 'armR', 'legL', 'legR'];
     const ours = rig0!.names.map((n) => roles.indexOf(ROLE[ourBoneForRigBone(n)] ?? 'torso'));
     part = new Int32Array(pos.length / 3);
     for (let v = 0; v < part.length; v++) {
@@ -441,23 +607,23 @@ export function prepareBodyModel(name: string, positions: Float32Array, normals:
     const set = (k: keyof Landmarks, v: number) => { if (settings.landmarks?.[k] === undefined) { L[k] = v; found[k] = 'detected'; } };
     set('neck', hy0);
     set('crotch', ext(torso.ys)[0]);
-    const fins = (['finL', 'finR'] as const).map((r) => pts(r)).filter((f) => f.xs.length > 10);
+    const arms = (['armL', 'armR'] as const).map((r) => pts(r)).filter((f) => f.xs.length > 10);
     const legs = (['legL', 'legR'] as const).map((r) => pts(r)).filter((f) => f.xs.length > 10);
-    let finLen = 0, finHalf = 0, finRootX = 0, finTop = 0;
-    if (fins.length) {
-      const fa = fins.map((f) => axisOf(f.xs.map(Math.abs), f.ys));
+    let armLen = 0, armHalf = 0, armRootX = 0, armTop = 0;
+    if (arms.length) {
+      const fa = arms.map((f) => axisOf(f.xs.map(Math.abs), f.ys));
       armAngle = fa.reduce((a, f) => a + f.angle, 0) / fa.length;
-      finLen = fa.reduce((a, f) => a + f.length, 0) / fa.length;
-      finHalf = fa.reduce((a, f) => a + f.halfWidth, 0) / fa.length;
-      finTop = fins.reduce((a, f) => a + ext(f.ys)[1], 0) / fins.length;
-      // The root: where the fin's top meets the body, a fin-width in from the top.
-      finRootX = fins.reduce((a, f) => {
+      armLen = fa.reduce((a, f) => a + f.length, 0) / fa.length;
+      armHalf = fa.reduce((a, f) => a + f.halfWidth, 0) / fa.length;
+      armTop = arms.reduce((a, f) => a + ext(f.ys)[1], 0) / arms.length;
+      // The root: where the arm's top meets the body, an arm-width in from the top.
+      armRootX = arms.reduce((a, f) => {
         let sx = 0, k = 0;
         const [, top] = ext(f.ys);
-        for (let i = 0; i < f.xs.length; i++) if (f.ys[i] > top - finHalf) { sx += Math.abs(f.xs[i]); k++; }
+        for (let i = 0; i < f.xs.length; i++) if (f.ys[i] > top - armHalf) { sx += Math.abs(f.xs[i]); k++; }
         return a + sx / Math.max(1, k);
-      }, 0) / fins.length;
-      set('shoulder', finTop - finHalf);
+      }, 0) / arms.length;
+      set('shoulder', armTop - armHalf);
     }
     let legHalf = 0, legX = 0;
     if (legs.length) {
@@ -472,13 +638,13 @@ export function prepareBodyModel(name: string, positions: Float32Array, normals:
       height: L.top - L.feet,
       headRadius: ((hx1 - hx0) + (hy1 - hy0) + (hz1 - hz0)) / 6, headWidth: hx1 - hx0, headHeight: hy1 - hy0,
       hip: (hip ?? L.crotch) - L.feet, torsoHalfWidth: torsoHalf,
-      finLength: finLen, finHalfWidth: finHalf, finRootX, legHalfWidth: legHalf, legX,
+      armLength: armLen, armHalfWidth: armHalf, armRootX, legHalfWidth: legHalf, legX,
     };
   }
   // A rigged single mesh (an auto-rigger's work, with no parts to measure from): its
   // skeleton says where the hips, knees and neck are, and which way the limbs hang.
   // (Not used to measure the body's proportions: riggers put joints where suits them,
-  // like a shoulder out at a fin's edge, not where our skeleton has them. Segmented
+  // like a shoulder out at an arm's edge, not where our skeleton has them. Segmented
   // models are measured from their parts, which has proved more reliable.)
   let kneeFromRig: number | null = null;
   if (fromWeights && rig0?.bones?.length) {
@@ -510,11 +676,43 @@ export function prepareBodyModel(name: string, positions: Float32Array, normals:
     const c = capParts(pos, nrm, index, part, roles);
     finalPos = c.pos; finalNrm = c.nrm; finalIndex = c.index; finalPart = c.part;
   }
+  // Arms held out on one mesh: the arms are what's outside the body's width, in their band.
+  let armSide: Int8Array | null = null;
+  if (armsOut && !part && !rig0) {
+    armSide = new Int8Array(pos.length / 3);
+    const lo = 2 * armsOut.shoulder - armsOut.top, out = 1.15 * armsOut.bodyHalf;
+    const body = lo - 0.5 * (armsOut.top - lo);
+    for (let v = 0; v < armSide.length; v++) {
+      const x = pos[v * 3], y = pos[v * 3 + 1];
+      if (y >= lo && y <= armsOut.top && Math.abs(x) > out) armSide[v] = x > 0 ? 1 : -1;
+      else if (y >= body) armSide[v] = 2;
+    }
+    // Measured from the shape, as a segmented model is from its parts, so the tenant's
+    // proportions can be fitted to it (see calibrate).
+    let hx0 = Infinity, hx1 = -Infinity, hy1 = -Infinity, hz0 = Infinity, hz1 = -Infinity;
+    for (let v = 0; v < pos.length / 3; v++) {
+      if (pos[v * 3 + 1] <= L.neck) continue;
+      hx0 = Math.min(hx0, pos[v * 3]); hx1 = Math.max(hx1, pos[v * 3]); hy1 = Math.max(hy1, pos[v * 3 + 1]);
+      hz0 = Math.min(hz0, pos[v * 3 + 2]); hz1 = Math.max(hz1, pos[v * 3 + 2]);
+    }
+    const legSlice = S.reduce((a, b) => (Math.abs(b.y - (L.crotch - 0.03 * (L.top - L.feet))) < Math.abs(a.y - (L.crotch - 0.03 * (L.top - L.feet))) ? b : a));
+    const legs = legSlice.pieces.filter((p) => !onCentre(p, tol));
+    const torsoHalf = Math.max(...S.filter((sl) => sl.y > L.crotch && sl.y < lo).map((sl) => (sl.maxX - sl.minX) / 2));
+    measures = {
+      height: L.top - L.feet,
+      headRadius: ((hx1 - hx0) + (hy1 - L.neck) + (hz1 - hz0)) / 6, headWidth: hx1 - hx0, headHeight: hy1 - L.neck,
+      hip: L.crotch - L.feet, torsoHalfWidth: torsoHalf,
+      armLength: armsOut.tipX - armsOut.bodyHalf, armHalfWidth: (armsOut.top - lo) / 2, armRootX: armsOut.bodyHalf,
+      legHalfWidth: legs.length ? legs.reduce((a, p) => a + (p[1] - p[0]) / 2, 0) / legs.length : 0,
+      legX: legs.length ? legs.reduce((a, p) => a + Math.abs((p[0] + p[1]) / 2), 0) / legs.length : 0,
+    };
+  }
   if (settings.armAngle !== undefined) armAngle = THREE.MathUtils.degToRad(settings.armAngle);
   if (settings.legAngle !== undefined) legAngle = THREE.MathUtils.degToRad(settings.legAngle);
   const rig = extra.rig ?? null;
   return {
     name, positions: finalPos, normals: finalNrm, index: finalIndex, landmarks, found, armAngle, legAngle, head: settings.head ?? 'goo',
+    armsOut, armSide,
     capFrom: pos.length / 3,
     kneeHeight: Math.min(0.85, Math.max(0.2, settings.kneeHeight ?? kneeFromRig ?? 0.75)),
     kneeBend: Math.min(1, Math.max(0.2, settings.kneeBend ?? 0.6)),
@@ -594,12 +792,12 @@ type ProportionKey = keyof typeof PROPORTIONS;
 /**
  * Multipliers on our proportions so a standard adult's skeleton matches the model: the
  * same head size (the goo head replaces the model's), hip, shoulder and neck heights,
- * fin length, and where the fins and legs join, all as shares of the height. Babies,
+ * arm length, and where the arms and legs join, all as shares of the height. Babies,
  * elders and every slider still work on top of this. Needs a segmented model (null
  * otherwise). Solved by repeatedly nudging each multiplier by how far off its
  * measurement is, since they interact (longer legs lift the head, and so on).
  *
- * Thickness (body width, fin width, leg thickness) is left alone on purpose: the
+ * Thickness (body width, arm width, leg thickness) is left alone on purpose: the
  * model's mesh supplies the shape, and fat capsules only make stiff physics (short,
  * thick legs become two balls with no knee to speak of).
  */
@@ -608,11 +806,11 @@ export function calibrate(m: BodyModel): Partial<Record<ProportionKey, number>> 
   if (!M || !M.height) return null;
   const H = M.height, L = m.landmarks;
   const adult = { age: 0.5, weight: 0, fitness: 0 };
-  const f: Partial<Record<ProportionKey, number>> = { headSize: 1, legLength: 1, bodyHeight: 1, finLength: 1, shoulderWidth: 1, hipWidth: 1 };
+  const f: Partial<Record<ProportionKey, number>> = { headSize: 1, legLength: 1, bodyHeight: 1, armLength: 1, shoulderWidth: 1, hipWidth: 1 };
   setProportionCalibration({});
   const want = {
     head: (2 * M.headRadius) / H, hip: M.hip / H, neck: (L.neck - L.feet) / H,
-    finLen: M.finLength / H, finX: M.finRootX / H, legX: M.legX / H,
+    armLen: M.armLength / H, armX: M.armRootX / H, legX: M.legX / H,
   };
   const clamp = (k: ProportionKey) => { f[k] = Math.min(4, Math.max(0.25, f[k]!)); };
   for (let it = 0; it < 12; it++) {
@@ -625,8 +823,8 @@ export function calibrate(m: BodyModel): Partial<Record<ProportionKey, number>> 
     nudge('headSize', want.head, (2 * D.headR) / h);
     nudge('legLength', want.hip, D.hipY / h);
     nudge('bodyHeight', want.neck - want.hip, (D.headY - D.headR - D.hipY) / h);
-    if (want.finLen) nudge('finLength', want.finLen, (D.upperArmLen + D.forearmLen + D.forearmR) / h, 0.8);
-    if (want.finX) nudge('shoulderWidth', want.finX, D.shoulderX / h, 0.6);
+    if (want.armLen) nudge('armLength', want.armLen, (D.upperArmLen + D.forearmLen + D.forearmR) / h, 0.8);
+    if (want.armX) nudge('shoulderWidth', want.armX, D.shoulderX / h, 0.6);
     if (want.legX) nudge('hipWidth', want.legX, D.hipX / h, 0.6);
   }
   for (const k in f) f[k as ProportionKey] = Math.round(f[k as ProportionKey]! * 1000) / 1000;
@@ -670,7 +868,10 @@ export function buildImportedSkin(m: BodyModel, D: BodyDims, caps: Capsule[]): T
       // Segmented: drop the face, and the head itself when the goo head replaces it.
       const role = m.roles[m.part[a]];
       if (role === 'face' || (role === 'head' && m.head === 'goo')) continue;
-    } else if (m.head === 'goo' && (src[a * 3 + 1] + src[b * 3 + 1] + src[c * 3 + 1]) / 3 > L.neck) continue;
+    } else if (m.head === 'goo' && (m.armsOut
+      // Arms out, the head sits right on them: cut cleanly under it (no scraps of its underside).
+      ? Math.max(src[a * 3 + 1], src[b * 3 + 1], src[c * 3 + 1]) > L.neck
+      : (src[a * 3 + 1] + src[b * 3 + 1] + src[c * 3 + 1]) / 3 > L.neck)) continue;
     keepTri.push(a, b, c);
   }
   // Compact to the vertices still used.
@@ -678,22 +879,51 @@ export function buildImportedSkin(m: BodyModel, D: BodyDims, caps: Capsule[]): T
   let count = 0;
   for (const i of keepTri) if (remap[i] < 0) remap[i] = count++;
   const pos = new Float32Array(count * 3), nrm = new Float32Array(count * 3);
+  const neck = m.armsOut && m.head === 'goo' && !m.part ? neckShape(src, remap, L, m.armsOut) : null;
+  // How much of each vertex is neck, which stays put when the arms are bent down.
+  const neckHold = new Float32Array(count);
+  // The cut follows the model's triangles, so its edge is a zigzag of their tips: lift the
+  // edge's low points level with the cut, for a clean ring under the head.
+  const rimY = new Float32Array(remap.length).fill(-Infinity);
+  if (neck) for (const v of openEdgeVertices(src, keepTri)) {
+    if (src[v * 3 + 1] > neck.base && neck.share(src[v * 3]) > 0) rimY[v] = L.neck;
+  }
   for (let i = 0; i < remap.length; i++) {
     const j = remap[i];
     if (j < 0) continue;
-    pos[j * 3] = src[i * 3] * scale; pos[j * 3 + 1] = mapY(src[i * 3 + 1]); pos[j * 3 + 2] = src[i * 3 + 2] * scale;
-    nrm[j * 3] = srcN[i * 3]; nrm[j * 3 + 1] = srcN[i * 3 + 1]; nrm[j * 3 + 2] = srcN[i * 3 + 2];
+    let x = src[i * 3], z = src[i * 3 + 2], nx = srcN[i * 3], ny = srcN[i * 3 + 1], nz = srcN[i * 3 + 2];
+    const y = rimY[i] > -Infinity ? rimY[i] : src[i * 3 + 1];
+    if (neck && y > neck.base) {
+      const w = neck.share(x) * THREE.MathUtils.smoothstep(y, neck.base, neck.full);
+      neckHold[j] = w;
+      const dx = x, dz = z - neck.cz, r = Math.hypot(dx, dz);
+      if (w > 0 && r > 1e-9) {
+        // Onto the neck's round, at the same angle around it.
+        const c = dx / r, sn = dz / r;
+        const want = 1 / Math.sqrt((c * c) / (neck.ax * neck.ax) + (sn * sn) / (neck.az * neck.az));
+        const k = (r + w * (want - r)) / r;
+        x = dx * k; z = neck.cz + dz * k;
+        // Its shading faces out from the neck.
+        let ex = (c * want) / (neck.ax * neck.ax), ez = (sn * want) / (neck.az * neck.az);
+        const el = Math.hypot(ex, ez); ex /= el; ez /= el;
+        nx += w * (ex - nx); ny -= w * ny; nz += w * (ez - nz);
+        const len = Math.hypot(nx, ny, nz) || 1; nx /= len; ny /= len; nz /= len;
+      }
+    }
+    pos[j * 3] = x * scale; pos[j * 3 + 1] = mapY(y); pos[j * 3 + 2] = z * scale;
+    nrm[j * 3] = nx; nrm[j * 3 + 1] = ny; nrm[j * 3 + 2] = nz;
   }
   const index = new Uint32Array(keepTri.length);
   for (let t = 0; t < keepTri.length; t++) index[t] = remap[keepTri[t]];
   // Each kept vertex's part role, and (from the model's rig) its weights by our bone name.
   const vRole: (PartRole | null)[] = new Array(count).fill(null);
   const vSrc = new Int32Array(count);
-  for (let i = 0; i < remap.length; i++) if (remap[i] >= 0) { vSrc[remap[i]] = i; vRole[remap[i]] = m.part ? m.roles[m.part[i]] : null; }
+  for (let i = 0; i < remap.length; i++) if (remap[i] >= 0) { vSrc[remap[i]] = i; vRole[remap[i]] = m.part ? m.roles[m.part[i]]
+    : m.armSide?.[i] ? (m.armSide[i] === 2 ? 'torso' : m.armSide[i] > 0 ? 'armL' : 'armR') : null; }
 
   // 3. Capsules swung out to the model's limb angles, for weighting.
   type Seg = { name: string; bone: number; region: number; side: number; ax: number; ay: number; bx: number; by: number; z: number; r: number; limb: Limb | null };
-  type Limb = { px: number; py: number; angle: number; len: number; side: number };
+  type Limb = { px: number; py: number; angle: number; len: number; side: number; arm: boolean };
   const limbs = new Map<string, Limb>();
   const segs: Seg[] = caps.map((c) => {
     const side = c.name.endsWith('L') ? 1 : c.name.endsWith('R') ? -1 : 0;
@@ -705,7 +935,7 @@ export function buildImportedSkin(m: BodyModel, D: BodyDims, caps: Capsule[]): T
       limb = limbs.get(key) ?? null;
       if (!limb) {
         const px = side * (arm ? D.shoulderX : D.hipX), py = arm ? D.shoulderY : D.hipY;
-        limb = { px, py, angle: arm ? m.armAngle : m.legAngle, len: arm ? D.upperArmLen + D.forearmLen : D.thighLen + D.shinLen, side };
+        limb = { px, py, angle: arm ? m.armAngle : m.legAngle, len: arm ? D.upperArmLen + D.forearmLen : D.thighLen + D.shinLen, side, arm };
         limbs.set(key, limb);
       }
     }
@@ -728,32 +958,32 @@ export function buildImportedSkin(m: BodyModel, D: BodyDims, caps: Capsule[]): T
   const ALLOWED: Record<PartRole, (name: string) => boolean> = {
     legL: (n) => n === 'thighL' || n === 'shinL' || n === 'torso',
     legR: (n) => n === 'thighR' || n === 'shinR' || n === 'torso',
-    finL: (n) => n === 'upperArmL' || n === 'forearmL' || n === 'chest',
-    finR: (n) => n === 'upperArmR' || n === 'forearmR' || n === 'chest',
+    armL: (n) => n === 'upperArmL' || n === 'forearmL' || n === 'chest',
+    armR: (n) => n === 'upperArmR' || n === 'forearmR' || n === 'chest',
     torso: (n) => !n.startsWith('shin') && !n.startsWith('forearm') && n !== 'head',
     head: () => true, face: () => true,
   };
   const segByName = new Map(segs.map((g, i) => [g.name, i]));
   // Every vertex's weight on every bone, worked out first so the seams can be welded.
   const S = segs.length, allW = new Float32Array(count * S), tmpW = new Float32Array(S);
-  type LimbRole = 'finL' | 'finR' | 'legL' | 'legR';
+  type LimbRole = 'armL' | 'armR' | 'legL' | 'legR';
   /**
    * A limb's weights at (x, y), as a rig would have them: the upper bone down to the
    * elbow or knee, the lower bone past it, the body only at the root. Joints blend over
    * a good stretch (in absolute terms too: short, thick legs otherwise crease sharply),
-   * so a tucked knee or a raised fin bends the skin smoothly instead of tearing it.
+   * so a tucked knee or a raised arm bends the skin smoothly instead of tearing it.
    */
   const chainInto = (limb: LimbRole, x: number, y: number, out: Float32Array) => {
-    const fin = limb.startsWith('fin'), sd = limb.endsWith('L') ? 'L' : 'R';
-    const up = segByName.get(fin ? `upperArm${sd}` : `thigh${sd}`)!, low = segByName.get(fin ? `forearm${sd}` : `shin${sd}`)!;
-    const root = segByName.get(fin ? 'chest' : 'torso')!;
+    const arm = limb.startsWith('arm'), sd = limb.endsWith('L') ? 'L' : 'R';
+    const up = segByName.get(arm ? `upperArm${sd}` : `thigh${sd}`)!, low = segByName.get(arm ? `forearm${sd}` : `shin${sd}`)!;
+    const root = segByName.get(arm ? 'chest' : 'torso')!;
     const lb = segs[up].limb!, a = lb.side * lb.angle;
     const t = (x - lb.px) * Math.sin(a) + (y - lb.py) * -Math.cos(a); // down the limb, as the model holds it
-    const upperLen = fin ? D.upperArmLen : D.thighLen;
+    const upperLen = arm ? D.upperArmLen : D.thighLen;
     const span = seamReach(limb);
     // Where the limb was cut from the torso in a ring at its root (legs), the bend starts
     // just below that ring, like a sleeve: the ring itself stays with the body, so the
-    // seam never opens. A limb fused to the body along its length (fins hugging the
+    // seam never opens. A limb fused to the body along its length (arms hugging the
     // sides) can't be kept shut without dragging the body along, so it bends from the
     // joint and its cut edges are capped instead (see capHoles).
     const depth = seamDepth.get(limb) ?? -Infinity;
@@ -768,11 +998,11 @@ export function buildImportedSkin(m: BodyModel, D: BodyDims, caps: Capsule[]): T
       // and the torso round the seam follows the same rule (see the torso, below), so
       // both sides agree on the seam itself and it stays shut.
       // (Blends are sized from the whole limb, so moving the knee doesn't sharpen them.)
-      const band = fin ? upperLen : (D.thighLen + D.shinLen) / 2;
+      const band = arm ? upperLen : (D.thighLen + D.shinLen) / 2;
       body = 1 - THREE.MathUtils.smoothstep(t, depth - 0.5 * band, depth + 0.5 * band);
       // Between the legs, at the crotch, the body holds still: pulled two ways by
       // scissoring thighs it would tear. The swing shows on the outside of the hip.
-      if (!fin) {
+      if (!arm) {
         const inner = 1 - THREE.MathUtils.smoothstep(x * lb.side, 0.1 * Math.abs(lb.px), 0.75 * Math.abs(lb.px));
         body += (1 - body) * inner * (1 - THREE.MathUtils.smoothstep(t, depth, depth + band));
       }
@@ -787,7 +1017,7 @@ export function buildImportedSkin(m: BodyModel, D: BodyDims, caps: Capsule[]): T
   };
   /** How far down each limb its seam with the torso reaches (along the limb, from the joint). */
   const seamDepth = new Map<LimbRole, number>();
-  const seamReach = (limb: LimbRole) => limb.startsWith('fin')
+  const seamReach = (limb: LimbRole) => limb.startsWith('arm')
     ? Math.max(D.upperArmLen, 1.2 * D.upperArmR) : Math.max(D.thighLen, 1.2 * D.thighR);
   /** Groups of kept vertices sitting at the same spot in the model (within a hair), via a spatial hash. */
   const coincident = (n: number, at: (v: number) => number): number[][] => {
@@ -817,14 +1047,14 @@ export function buildImportedSkin(m: BodyModel, D: BodyDims, caps: Capsule[]): T
     for (const g of coincident(count, (v) => vSrc[v])) if (g.some((v) => vRole[v] === 'torso')) for (const v of g) withTorso[v] = 1;
     for (let v = 0; v < count; v++) {
       const r = vRole[v];
-      if (r !== 'finL' && r !== 'finR' && r !== 'legL' && r !== 'legR') continue;
+      if (r !== 'armL' && r !== 'armR' && r !== 'legL' && r !== 'legR') continue;
       if (!withTorso[v]) continue;
       const list = seams.get(r) ?? seams.set(r, []).get(r)!;
       list.push(pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]);
     }
     for (const [limb, pts] of seams) {
-      const fin = limb.startsWith('fin'), sd = limb.endsWith('L') ? 'L' : 'R';
-      const lb = segs[segByName.get(fin ? `upperArm${sd}` : `thigh${sd}`)!].limb!, a = lb.side * lb.angle;
+      const arm = limb.startsWith('arm'), sd = limb.endsWith('L') ? 'L' : 'R';
+      const lb = segs[segByName.get(arm ? `upperArm${sd}` : `thigh${sd}`)!].limb!, a = lb.side * lb.angle;
       let deepest = -Infinity;
       for (let k = 0; k < pts.length; k += 3) deepest = Math.max(deepest, (pts[k] - lb.px) * Math.sin(a) + (pts[k + 1] - lb.py) * -Math.cos(a));
       seamDepth.set(limb, deepest);
@@ -849,7 +1079,7 @@ export function buildImportedSkin(m: BodyModel, D: BodyDims, caps: Capsule[]): T
     // A limb part: weighted along the limb, as a rig would be. The upper bone down to the
     // elbow or knee, the lower bone past it (blended across the joint), and the body
     // only right at the root, so the limb follows its bones and bends at a clear joint.
-    const chain = role === 'finL' || role === 'finR' || role === 'legL' || role === 'legR' ? role : null;
+    const chain = role === 'armL' || role === 'armR' || role === 'legL' || role === 'legR' ? role : null;
     if (chain && m.weights !== 'rig') { chainInto(chain, x, y, w); sum = 1; }
     // The torso part: only the body's own bones, belly blending into chest by height.
     // (Pulling it along with the limbs drags the body's sides and hips out of shape.)
@@ -859,14 +1089,14 @@ export function buildImportedSkin(m: BodyModel, D: BodyDims, caps: Capsule[]): T
       w.fill(0);
       w[segByName.get('chest')!] = chest; w[segByName.get('torso')!] = 1 - chest;
       // Round a leg's ring seam (the hip), blend into that leg's own weights, all the
-      // way on the seam itself. (Not round the fins: fused along the sides, they'd drag
+      // way on the seam itself. (Not round the arms: fused along the sides, they'd drag
       // the body's flanks out of shape; those seams are capped and come apart instead.)
       for (const [limb, pts] of seams) {
-        const depth = seamDepth.get(limb) ?? -Infinity, upperLen = limb.startsWith('fin') ? D.upperArmLen : D.thighLen;
+        const depth = seamDepth.get(limb) ?? -Infinity, upperLen = limb.startsWith('arm') ? D.upperArmLen : D.thighLen;
         if (!(depth > -Infinity && depth < 0.6 * upperLen)) continue;
         let best = Infinity;
         for (let k = 0; k < pts.length; k += 3) best = Math.min(best, Math.hypot(x - pts[k], y - pts[k + 1], z - pts[k + 2]));
-        const near = 1 - THREE.MathUtils.smoothstep(best, 0, 0.8 * (limb.startsWith('fin') ? upperLen : (D.thighLen + D.shinLen) / 2));
+        const near = 1 - THREE.MathUtils.smoothstep(best, 0, 0.8 * (limb.startsWith('arm') ? upperLen : (D.thighLen + D.shinLen) / 2));
         if (near <= 0) continue;
         chainInto(limb, x, y, tmpW);
         for (let s2 = 0; s2 < S; s2++) w[s2] += (tmpW[s2] - w[s2]) * near;
@@ -899,8 +1129,8 @@ export function buildImportedSkin(m: BodyModel, D: BodyDims, caps: Capsule[]): T
     const avg = new Float32Array(S);
     // Only ring seams (a limb cut off at its root) are welded; a limb fused to the body
     // along its length is left free to come away, its cut edges capped.
-    const fused = (r: PartRole | null) => (r === 'finL' || r === 'finR' || r === 'legL' || r === 'legR')
-      && (seamDepth.get(r) ?? -Infinity) >= 0.6 * (r.startsWith('fin') ? D.upperArmLen : D.thighLen);
+    const fused = (r: PartRole | null) => (r === 'armL' || r === 'armR' || r === 'legL' || r === 'legR')
+      && (seamDepth.get(r) ?? -Infinity) >= 0.6 * (r.startsWith('arm') ? D.upperArmLen : D.thighLen);
     for (const all of groups.values()) {
       const g = all.filter((v) => !fused(vRole[v]));
       if (g.length < 2) continue;
@@ -910,6 +1140,9 @@ export function buildImportedSkin(m: BodyModel, D: BodyDims, caps: Capsule[]): T
     }
   }
 
+  const tpose = m.armsOut && m.armSide ? {
+    bh: m.armsOut.bodyHalf * scale, py: mapY(m.armsOut.shoulder), th: mapY(m.armsOut.top) - mapY(m.armsOut.shoulder),
+  } : null;
   for (let v = 0; v < count; v++) {
     const x = pos[v * 3], y = pos[v * 3 + 1], z = pos[v * 3 + 2];
     for (let s = 0; s < S; s++) w[s] = allW[v * S + s];
@@ -933,10 +1166,32 @@ export function buildImportedSkin(m: BodyModel, D: BodyDims, caps: Capsule[]): T
         if (!swingLimb || ww > 0.5 * swung) swingLimb = g.limb;
       }
     }
-    // Swing the limb back to hang straight (as the generated skin does for its fins):
+    // Swing the limb back to hang straight (as the generated skin does for its arms):
     // skinning will place it at (still + swung·R)·rest, so divide that rotation back out.
     let rx = x, ry = y, nx = nrm[v * 3], ny = nrm[v * 3 + 1];
-    if (swingLimb && swung > 0) {
+    if (tpose && x !== 0) {
+      // Arms held straight out (one mesh): bent down by a share of the angle that rises
+      // smoothly across the arm's root and fades with height away from it, about a pivot
+      // at the armpit, whatever the weights (which bend it from there as usual).
+      const side = Math.sign(x), ax = Math.abs(x);
+      const across = THREE.MathUtils.smoothstep(ax, tpose.bh - tpose.th, tpose.bh + tpose.th);
+      // (Nothing above the arms turns but the arms: that's the neck, under the head.)
+      const onArm = vRole[v] === 'armL' || vRole[v] === 'armR';
+      const up = y > tpose.py + tpose.th ? 0 : 1 - THREE.MathUtils.smoothstep(tpose.py - y, tpose.th, 3 * tpose.th);
+      const turn = across * (onArm ? 1 : up * (1 - neckHold[v]));
+      if (turn > 0) {
+        const a = side * m.armAngle * turn, c = Math.cos(a), sn = Math.sin(a);
+        const px = side * tpose.bh, dx = x - px, dy = y - tpose.py;
+        rx = px + dx * c + dy * sn; ry = tpose.py + dy * c - dx * sn;
+        const nnx = nx * c + ny * sn, nny = ny * c - nx * sn;
+        nx = nnx; ny = nny;
+      }
+      if (swingLimb?.arm) {
+        limbT = THREE.MathUtils.clamp((swingLimb.py - ry) / swingLimb.len, 0, 1);
+        limbAng = Math.atan2(rx - swingLimb.px, z);
+      }
+    }
+    if (swingLimb && swung > 0 && !(tpose && swingLimb.arm)) {
       const a = swingLimb.side * swingLimb.angle;
       const ar = 1 - swung + swung * Math.cos(a), ai = swung * Math.sin(a), m2 = ar * ar + ai * ai;
       const dx = x - swingLimb.px, dy = y - swingLimb.py;
@@ -955,6 +1210,34 @@ export function buildImportedSkin(m: BodyModel, D: BodyDims, caps: Capsule[]): T
     clothB[v * 4 + 1] = limbW > 0 ? limbT : 0;
     clothB[v * 4 + 2] = Math.atan2(rx, z);
     clothB[v * 4 + 3] = limbAng;
+  }
+  // Arms bent down from straight out leave the top of the shoulders, between the neck and
+  // the arm, creased (a ledge where the shoulder's top turned part way): smooth that area
+  // out, the neck's edge under the head held where it is.
+  if (tpose) {
+    const zone = new Float32Array(count);
+    for (let v = 0; v < count; v++) {
+      if (vRole[v] === 'armL' || vRole[v] === 'armR') continue;
+      const ax = Math.abs(pos[v * 3]), y = pos[v * 3 + 1];
+      zone[v] = THREE.MathUtils.smoothstep(y, tpose.py - 2 * tpose.th, tpose.py - tpose.th)
+        * (1 - THREE.MathUtils.smoothstep(ax, tpose.bh + tpose.th, tpose.bh + 2 * tpose.th));
+    }
+    smoothArea(pos, nrm, index, count, zone, coincident(count, (v) => vSrc[v]));
+    for (let v = 0; v < count; v++) if (zone[v] > 0) {
+      clothB[v * 4] = pos[v * 3 + 1];
+      clothB[v * 4 + 2] = Math.atan2(pos[v * 3], pos[v * 3 + 2]);
+    }
+  }
+  // One smooth surface across the cuts: each part has its own normals along a cut, so
+  // its jagged outline would show as a crease. Points at the same spot share a normal.
+  if (m.part) {
+    for (const g of coincident(count, (v) => vSrc[v])) {
+      let nx = 0, ny = 0, nz = 0;
+      for (const v of g) { nx += nrm[v * 3]; ny += nrm[v * 3 + 1]; nz += nrm[v * 3 + 2]; }
+      const l = Math.hypot(nx, ny, nz);
+      if (l < 1e-6) continue;
+      for (const v of g) { nrm[v * 3] = nx / l; nrm[v * 3 + 1] = ny / l; nrm[v * 3 + 2] = nz / l; }
+    }
   }
 
   // 5. Kneeling (a crawling baby), the shin's front rests on the floor; the model's
@@ -985,24 +1268,24 @@ export function buildImportedSkin(m: BodyModel, D: BodyDims, caps: Capsule[]): T
     }
   }
 
-  // 6. Kneeling, the fins reach straight down to the floor (a plump baby's grow longer
-  // for it; see bodyDims). Stretch the model's fins down to the bones' tips to match.
+  // 6. Kneeling, the arms reach straight down to the floor (a plump baby's grow longer
+  // for it; see bodyDims). Stretch the model's arms down to the bones' tips to match.
   if (D.kneel > 0) {
     const tipY = D.shoulderY - D.upperArmLen - D.forearmLen - D.forearmR;
     for (const sd of ['L', 'R'] as const) {
       const fore = segs[segByName.get(`forearm${sd}`)!].bone, upper = segs[segByName.get(`upperArm${sd}`)!].bone;
-      const finW = (v: number, only = false) => {
+      const armW = (v: number, only = false) => {
         let w = 0;
         for (let k = 0; k < 4; k++) { const b = skinIndex[v * 4 + k]; if (b === fore || (!only && b === upper)) w += skinWeight[v * 4 + k]; }
         return w;
       };
       let meshTip = Infinity;
-      for (let v = 0; v < count; v++) if (finW(v, true) > 0.9) meshTip = Math.min(meshTip, pos[v * 3 + 1]);
+      for (let v = 0; v < count; v++) if (armW(v, true) > 0.9) meshTip = Math.min(meshTip, pos[v * 3 + 1]);
       if (!(meshTip < D.shoulderY)) continue;
       const stretch = (D.shoulderY - tipY) / (D.shoulderY - meshTip);
       if (stretch <= 1) continue;
       for (let v = 0; v < count; v++) {
-        const w = finW(v), y = pos[v * 3 + 1];
+        const w = armW(v), y = pos[v * 3 + 1];
         if (w <= 0 || y >= D.shoulderY) continue;
         pos[v * 3 + 1] = D.shoulderY - (D.shoulderY - y) * (1 + D.kneel * w * (stretch - 1));
         clothB[v * 4] = pos[v * 3 + 1];
